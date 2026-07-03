@@ -1,0 +1,3564 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>卜丝丝 · 产品经理</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #040408;
+  --surface: #0c0c16;
+  --text: #d8d8e8;
+  --text-dim: #505065;
+  --border: #1a1a28;
+  --blue: #7eb8f7;
+  --amber: #f0c060;
+  --purple: #c8a8f8;
+  --green: #7af0b0;
+  --pixel: 'Press Start 2P', monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  line-height: 1.7;
+  overflow-x: hidden;
+}
+
+/* ─────────────────────────────────────────
+   STARFIELD CANVAS (always behind everything)
+───────────────────────────────────────── */
+#starfield {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* Pixel grain + scanline overlay */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 128px 128px;
+}
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.025) 2px, rgba(0,0,0,0.025) 4px);
+}
+
+/* ─────────────────────────────────────────
+   INTRO OVERLAY
+───────────────────────────────────────── */
+#intro {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.8s ease;
+}
+#intro.hidden { opacity: 0; pointer-events: none; }
+
+/* ── Space scene: stars + planet (always behind) ── */
+#space-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+}
+
+#stars-field {
+  position: absolute;
+  inset: 0;
+}
+
+.space-star {
+  position: absolute;
+  opacity: 0;
+  image-rendering: pixelated;
+  transition: opacity 1.8s ease;
+}
+
+/* ── Planet (independent layer, always on top of spaceship) ── */
+#planet-wrap {
+  position: absolute;
+  z-index: 6; /* above spaceship-phase (z:5) */
+  left: 50%;
+  top: 51.5%;
+  width: 64px;
+  height: 64px;
+  transform: translate(-50%, -50%);
+  /* Planet itself always visible; rings start hidden */
+  transition:
+    left 4s cubic-bezier(0.38, 0, 0.06, 1),
+    top 4s cubic-bezier(0.38, 0, 0.06, 1),
+    width 4s cubic-bezier(0.38, 0, 0.06, 1),
+    height 4s cubic-bezier(0.38, 0, 0.06, 1),
+    transform 4s cubic-bezier(0.38, 0, 0.06, 1);
+}
+#planet-wrap.to-corner {
+  left: 84%;
+  top: 87%;
+  width: 720px;
+  height: 720px;
+  transform: translate(-45%, -45%);
+}
+
+#planet-cvs {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+
+/* ── Breathing glow rings (start hidden, appear after click) ── */
+.glow-ring {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s ease;
+}
+.glow-ring.r1 {
+  inset: -10px;
+  box-shadow: 0 0 0 1px rgba(180,180,230,0.28),
+              0 0 24px 6px rgba(160,160,210,0.12);
+}
+.glow-ring.r2 {
+  inset: -26px;
+  box-shadow: 0 0 0 1px rgba(150,150,200,0.15),
+              0 0 44px 12px rgba(130,130,185,0.07);
+}
+.glow-ring.r3 {
+  inset: -50px;
+  box-shadow: 0 0 0 1px rgba(120,120,175,0.08),
+              0 0 70px 20px rgba(100,100,160,0.04);
+}
+/* Active: appear + start breathing */
+.glow-ring.active {
+  opacity: 1;
+  animation: breathe-glow 3.2s ease-in-out infinite;
+}
+.glow-ring.r1.active { animation-delay: 0s; }
+.glow-ring.r2.active { animation-delay: 0.85s; }
+.glow-ring.r3.active { animation-delay: 1.7s; }
+
+@keyframes breathe-glow {
+  0%, 100% { transform: scale(1); opacity: 0.45; }
+  50%       { transform: scale(1.08); opacity: 1; }
+}
+
+/* ── Phase 1: Spaceship scene ── */
+#spaceship-phase {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  transition: opacity 3s ease;
+}
+#spaceship-phase.fading { opacity: 0; pointer-events: none; }
+
+/* Spaceship pixel art canvas */
+#sp-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Click hint */
+#click-hint {
+  position: absolute;
+  bottom: 9%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  font-family: var(--pixel);
+  font-size: 7px;
+  color: rgba(180, 180, 210, 0.5);
+  letter-spacing: 3px;
+  pointer-events: none;
+  animation: blink 2.2s ease-in-out infinite;
+  transition: opacity 0.6s ease;
+}
+#click-hint.hidden { opacity: 0; }
+
+/* HUD text elements */
+.hud {
+  position: absolute;
+  font-family: var(--pixel);
+  font-size: 7px;
+  color: rgba(200, 200, 220, 0.55);
+  letter-spacing: 1px;
+  line-height: 1.8;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  text-shadow: 0 0 8px rgba(0,0,0,0.8);
+  z-index: 5;
+}
+.hud.visible { opacity: 1; }
+
+.hud.tl { top: 8%; left: 4%; }
+.hud.tr { top: 8%; right: 4%; text-align: right; }
+.hud.bl { bottom: 8%; left: 4%; }
+.hud.br { bottom: 8%; right: 4%; text-align: right; }
+
+.hud-highlight { color: rgba(240, 240, 255, 0.85); }
+
+/* Right nav strip (Kimi-style) */
+.sp-nav-strip {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.sp-nav-strip.visible { opacity: 1; }
+.sp-nav-item {
+  font-family: var(--pixel);
+  font-size: 6px;
+  color: rgba(180, 180, 200, 0.5);
+  writing-mode: vertical-rl;
+  letter-spacing: 3px;
+  text-shadow: 0 0 6px rgba(0,0,0,0.9);
+}
+
+/* ── Phase 3: Loading ── */
+/* ── Warp canvas overlay ── */
+#warp-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* g1/g2 canvas removed – planet is now a single element that moves */
+
+/* ── Phase 4: Navigation Layout ── */
+/* ── Nav overlay (pixel card stage) ── */
+#nav-layout {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.8s ease;
+}
+#nav-layout.visible { opacity: 1; pointer-events: auto; }
+
+/* ── Intro nav wrap（固定全屏层，统一管理顶部导航 + 中央介绍）── */
+#pixel-nav-wrap {
+  position: fixed;
+  z-index: 50;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.8s ease;
+}
+#pixel-nav-wrap.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+/* corner 模式：整个全屏层禁用事件，防止遮挡 portfolio 点击 */
+#pixel-nav-wrap.corner { pointer-events: none; }
+#pixel-nav-wrap.corner #intro-center { opacity: 0; }
+#pixel-nav-wrap.corner #intro-top-nav { opacity: 0; }
+
+/* ── 顶部像素导航 ── */
+#intro-top-nav {
+  position: absolute;
+  top: 32px; left: 44px;
+  display: flex; gap: 36px;
+  align-items: center;
+  transition: opacity 0.5s ease;
+}
+.intro-nav-item {
+  font-family: var(--pixel); font-size: 10px;
+  color: #fff; letter-spacing: 2px;
+  cursor: pointer; user-select: none;
+  opacity: 0.9;
+  transition: opacity 0.2s;
+}
+.intro-nav-item:hover { opacity: 0.5; }
+
+/* ── 中央个人介绍 ── */
+#intro-center {
+  position: absolute;
+  top: 50%; left: 12%;
+  transform: translateY(-50%);
+  display: flex; flex-direction: column;
+  gap: 22px;
+  transition: opacity 0.5s ease;
+}
+.intro-line {
+  display: flex; align-items: center;
+  gap: 18px; flex-wrap: wrap;
+}
+.intro-word {
+  font-family: var(--pixel); font-size: 26px;
+  color: #fff; letter-spacing: 2px;
+  line-height: 1.2;
+}
+.intro-word.cn {
+  font-family: -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  font-size: 30px; font-weight: 300; letter-spacing: 3px;
+}
+/* 圆角标签徽章 */
+.intro-pill {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 10px 26px;
+  border-radius: 100px;
+  font-family: var(--pixel); font-size: 24px;
+  letter-spacing: 1px; line-height: 1;
+  transition: transform 0.2s ease;
+}
+.intro-pill:hover { transform: scale(1.04); }
+.intro-pill.pill-light {
+  background: rgba(255,255,255,0.93); color: #111;
+}
+.intro-pill.pill-gray {
+  background: rgba(200,200,200,0.28); color: #fff;
+  border: 1.5px solid rgba(255,255,255,0.35);
+  backdrop-filter: blur(4px);
+}
+/* 中文名徽章内 em 斜体 */
+.intro-pill em { font-style: italic; font-family: inherit; }
+
+/* ── Scroll hint below cards ── */
+.nav-scroll-hint {
+  position: absolute;
+  bottom: 9%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--pixel);
+  font-size: 7px;
+  color: rgba(180,180,210,0.45);
+  letter-spacing: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  opacity: 0;
+  transition: opacity 0.6s ease 1.4s;
+}
+.nav-scroll-hint.visible { opacity: 1; }
+.nav-scroll-line {
+  width: 1px;
+  height: 36px;
+  background: linear-gradient(to bottom, rgba(180,180,210,0.4), transparent);
+  animation: scrollPulse 2s ease-in-out infinite;
+}
+
+/* ─────────────────────────────────────────
+   MAIN SCROLLABLE PAGE
+───────────────────────────────────────── */
+#page-content {
+  position: relative;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+}
+#page-content.visible { opacity: 1; }
+
+/* ── NAV BAR（左上角，portfolio 展开后出现）── */
+nav {
+  position: fixed;
+  top: 32px; left: 44px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  background: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+nav.visible { opacity: 1; }
+
+.nav-links { display: flex; gap: 28px; list-style: none; }
+.nav-links a {
+  font-family: var(--pixel); font-size: 9px;
+  color: rgba(255,255,255,0.3);
+  text-decoration: none; letter-spacing: 2px;
+  transition: color 0.3s ease, text-shadow 0.3s ease;
+}
+.nav-links a:hover { color: rgba(255,255,255,0.65); }
+/* 当前 section：亮灯 */
+.nav-links a.nav-active {
+  color: #fff;
+  text-shadow: 0 0 8px rgba(255,255,255,0.9),
+               0 0 22px rgba(255,255,255,0.5);
+}
+
+/* ── Sections ── */
+section { position: relative; z-index: 1; }
+.container { max-width: 900px; margin: 0 auto; padding: 0 48px; }
+.section-tag {
+  font-family: var(--pixel);
+  font-size: 11px;
+  color: var(--text-dim);
+  letter-spacing: 3px;
+  margin-bottom: 48px;
+}
+.section-tag span { color: var(--amber); }
+
+/* ═══════════════════════════════════════════
+   PROJECT CARD CAROUSEL
+═══════════════════════════════════════════ */
+#projects {
+  padding: 80px 0 120px;
+  border-top: 1px solid var(--border);
+  overflow: visible;
+}
+
+/* 当前项目信息（顶部） */
+#proj-info {
+  text-align: center;
+  margin-bottom: 48px;
+  min-height: 90px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+#proj-info-tag {
+  font-family: var(--pixel);
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 2px;
+  transition: all 0.4s ease;
+}
+#proj-info-name {
+  font-size: 22px;
+  color: #fff;
+  font-weight: 300;
+  letter-spacing: 2px;
+  transition: all 0.4s ease;
+}
+#proj-cta {
+  margin-top: 8px;
+  font-family: var(--pixel);
+  font-size: 8px;
+  color: #000;
+  background: #fff;
+  border: none;
+  padding: 10px 24px;
+  cursor: pointer;
+  letter-spacing: 2px;
+  transition: opacity 0.2s;
+}
+#proj-cta:hover { opacity: 0.8; }
+
+/* 卡片扇形舞台 */
+#proj-deck {
+  position: relative;
+  height: 370px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1200px;
+  overflow: visible;
+  margin-bottom: 40px;
+}
+
+/* 单张像素卡片 */
+.pcard {
+  position: absolute;
+  width: 220px;
+  height: 330px;
+  background: #050508;
+  border: 2px solid rgba(255,255,255,0.78);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.65s cubic-bezier(0.4,0,0.2,1),
+              opacity 0.65s ease,
+              box-shadow 0.3s ease;
+  user-select: none;
+  overflow: hidden;
+}
+.pcard:hover { box-shadow: 0 0 24px rgba(255,255,255,0.12); }
+
+/* 卡片位置由 JS 直接通过 card.style 控制，CSS transition 提供动画 */
+
+/* 卡片内部结构 */
+.pcard-hd {
+  background: #fff;
+  color: #000;
+  padding: 7px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--pixel);
+  font-size: 8px;
+  letter-spacing: 1px;
+  flex-shrink: 0;
+}
+.pcard-num { opacity: 0.5; }
+.pcard-icon-wrap {
+  height: 110px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a0a0f;
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+  padding: 14px;
+}
+.pcard-icon-wrap svg { width: 64px; height: 64px; }
+.pcard-body {
+  padding: 12px 14px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pcard-title {
+  font-family: var(--pixel);
+  font-size: 9px;
+  color: #fff;
+  letter-spacing: 0.5px;
+  line-height: 1.6;
+  flex-shrink: 0;
+}
+.pcard-desc {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.55;
+  flex: 1;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+.pcard-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: auto;
+}
+.pcard-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.pcard-tags span {
+  font-family: var(--pixel);
+  font-size: 9px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255,255,255,0.3);
+  color: var(--text-dim);
+  letter-spacing: 0.5px;
+}
+.pcard-tags span.intern {
+  border-color: rgba(255,211,110,0.6);
+  color: rgba(255,211,110,0.85);
+}
+.pcard-badge {
+  font-family: var(--pixel);
+  font-size: 9px;
+  background: #fff;
+  color: #000;
+  padding: 3px 8px;
+  letter-spacing: 0.5px;
+}
+
+/* 左右箭头 */
+#deck-nav {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+}
+.deck-arr {
+  font-family: var(--pixel);
+  font-size: 18px;
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.3);
+  color: rgba(255,255,255,0.6);
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex; align-items: center; justify-content: center;
+}
+.deck-arr:hover { border-color: #fff; color: #fff; }
+
+/* ═══ PROJECT DETAIL OVERLAY ═══ */
+#proj-detail {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #040408;
+  transform: translateY(100%);
+  transition: transform 0.6s cubic-bezier(0.4,0,0.2,1);
+  overflow-y: auto;
+}
+#proj-detail.open { transform: translateY(0); }
+
+#proj-detail-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: rgba(4,4,8,0.95);
+  backdrop-filter: blur(8px);
+  padding: 20px 48px;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  border-bottom: 1px solid var(--border);
+}
+#proj-back {
+  font-family: var(--pixel);
+  font-size: 7px;
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.3);
+  color: var(--text-dim);
+  padding: 8px 16px;
+  cursor: pointer;
+  letter-spacing: 1px;
+  transition: all 0.2s;
+}
+#proj-back:hover { border-color: #fff; color: #fff; }
+#proj-detail-title {
+  font-family: var(--pixel);
+  font-size: 9px;
+  color: var(--text-dim);
+  letter-spacing: 2px;
+}
+#proj-detail-body {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 60px 48px 120px;
+}
+#proj-detail-body .project-block {
+  opacity: 1;
+  transform: none;
+}
+
+/* ─────────────────────────────────────────
+   IDENTITY / ABOUT
+───────────────────────────────────────── */
+#identity {
+  padding: 140px 0 120px;
+  border-top: 1px solid var(--border);
+}
+
+.identity-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 64px;
+  align-items: center;
+}
+
+.identity-intro {
+  font-size: 21px;
+  line-height: 1.85;
+  color: var(--text);
+  font-weight: 300;
+}
+.identity-intro em { font-style: normal; color: var(--purple); }
+
+.identity-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.meta-row {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
+}
+.meta-row:first-child { padding-top: 0; }
+.meta-num { font-family: var(--pixel); font-size: 14px; color: var(--amber); min-width: 90px; }
+.meta-label { font-size: 14px; color: var(--text-dim); letter-spacing: 0.5px; }
+
+/* Galaxy illustration */
+.identity-image-col {
+  position: relative;
+}
+
+.galaxy-illus {
+  width: 100%;
+  aspect-ratio: 3/4;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  position: relative;
+}
+
+.galaxy-illus img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: grayscale(100%) contrast(1.1) brightness(0.85);
+  mix-blend-mode: luminosity;
+}
+
+.galaxy-illus::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(4,4,8,0.4) 0%, transparent 50%, rgba(200,168,248,0.04) 100%);
+  pointer-events: none;
+}
+
+.illus-label {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  font-family: var(--pixel);
+  font-size: 6px;
+  color: var(--text-dim);
+  letter-spacing: 2px;
+  z-index: 1;
+}
+
+/* Second row in identity: full-width intro text */
+.identity-text-full {
+  grid-column: 1 / -1;
+  padding-top: 40px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 48px;
+}
+.identity-text-full .meta-row {
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: none;
+  border-right: 1px solid var(--border);
+  padding-right: 48px;
+}
+.identity-text-full .meta-row:last-child { border-right: none; padding-right: 0; }
+
+/* ─────────────────────────────────────────
+   EXPERIENCE
+───────────────────────────────────────── */
+#experience {
+  padding: 120px 0;
+  border-top: 1px solid var(--border);
+}
+
+.timeline { position: relative; padding-left: 32px; }
+.timeline::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 12px; bottom: 12px;
+  width: 1px;
+  background: repeating-linear-gradient(to bottom, var(--border) 0px, var(--border) 4px, transparent 4px, transparent 10px);
+}
+
+.exp-item {
+  position: relative;
+  margin-bottom: 72px;
+  opacity: 0;
+  transform: translateX(-20px);
+  transition: all 0.7s ease;
+}
+.exp-item.visible { opacity: 1; transform: translateX(0); }
+.exp-item:last-child { margin-bottom: 0; }
+
+.exp-dot {
+  position: absolute;
+  left: -39px; top: 6px;
+  width: 14px; height: 14px;
+  background: var(--bg);
+  border: 2px solid var(--text-dim);
+  display: flex; align-items: center; justify-content: center;
+}
+.exp-dot::after { content: ''; width: 4px; height: 4px; background: var(--text-dim); display: block; }
+.exp-item.current .exp-dot { border-color: var(--amber); }
+.exp-item.current .exp-dot::after { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+
+.exp-header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+.exp-company { font-size: 18px; font-weight: 600; color: var(--text); }
+.exp-role { font-size: 15px; color: var(--text-dim); }
+.exp-date { font-family: var(--pixel); font-size: 9px; color: var(--text-dim); margin-left: auto; }
+.exp-item.current .exp-date { color: var(--amber); }
+
+.exp-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.exp-tag { font-family: var(--pixel); font-size: 8px; padding: 5px 12px; border: 1px solid var(--border); color: var(--text-dim); letter-spacing: 1px; }
+.exp-tag.blue { border-color: rgba(126,184,247,0.25); color: rgba(126,184,247,0.7); }
+.exp-tag.green { border-color: rgba(122,240,176,0.25); color: rgba(122,240,176,0.7); }
+.exp-tag.amber { border-color: rgba(255,211,110,0.25); color: rgba(255,211,110,0.7); }
+.exp-tag.purple { border-color: rgba(180,140,255,0.3); color: rgba(180,140,255,0.8); }
+
+.exp-desc { font-size: 14px; color: var(--text-dim); line-height: 1.8; }
+.exp-highlight { margin-top: 16px; padding: 16px 20px; background: var(--surface); border: 1px solid var(--border); border-left: 2px solid var(--amber); }
+.exp-highlight-label { font-family: var(--pixel); font-size: 9px; color: var(--amber); letter-spacing: 2px; margin-bottom: 8px; }
+.exp-highlight-text { font-size: 13px; color: var(--text); }
+
+/* ─────────────────────────────────────────
+   PROJECTS
+───────────────────────────────────────── */
+#projects { padding: 120px 0; border-top: 1px solid var(--border); }
+
+.projects-header { max-width: 900px; margin: 0 auto 80px; padding: 0 48px; }
+
+.project-block {
+  max-width: 900px; margin: 0 auto 100px; padding: 0 48px;
+  opacity: 0; transform: translateY(30px);
+  transition: all 0.8s ease;
+}
+.project-block.visible { opacity: 1; transform: translateY(0); }
+
+.project-num { font-family: var(--pixel); font-size: 7px; color: var(--text-dim); letter-spacing: 2px; margin-bottom: 20px; }
+.project-title { font-size: 26px; font-weight: 600; color: var(--text); margin-bottom: 12px; line-height: 1.4; }
+.project-context { font-size: 13px; color: var(--text-dim); margin-bottom: 32px; line-height: 1.8; }
+
+.metrics-row { display: flex; gap: 2px; margin-bottom: 40px; flex-wrap: wrap; }
+.metric-box {
+  flex: 1; min-width: 120px; padding: 20px 24px;
+  background: var(--surface); border: 1px solid var(--border);
+  text-align: center; transition: border-color 0.3s;
+}
+.metric-box:hover { border-color: rgba(240,192,96,0.3); }
+.metric-value { font-family: var(--pixel); font-size: 18px; color: var(--amber); display: block; margin-bottom: 8px; line-height: 1; }
+.metric-value.blue { color: var(--blue); }
+.metric-value.green { color: var(--green); }
+.metric-value.purple { color: var(--purple); }
+.metric-label { font-size: 11px; color: var(--text-dim); letter-spacing: 0.5px; }
+
+/* Before/After slider */
+.ba-container {
+  position: relative; width: 100%; height: 360px;
+  overflow: hidden; border: 1px solid var(--border);
+  cursor: col-resize; user-select: none; background: var(--surface);
+}
+.ba-label {
+  position: absolute; top: 16px;
+  font-family: var(--pixel); font-size: 7px;
+  padding: 6px 12px; z-index: 5; pointer-events: none;
+}
+.ba-label.before { left: 16px; color: var(--text-dim); background: rgba(4,4,8,0.8); }
+.ba-label.after  { right: 16px; color: var(--green); background: rgba(4,4,8,0.8); }
+
+.ba-panel {
+  position: absolute; top: 0; bottom: 0; width: 100%;
+  display: flex; align-items: center; justify-content: center;
+}
+.ba-before { left: 0; background: linear-gradient(135deg, #0c0c16 0%, #0f0f1a 100%); }
+.ba-after  { left: 0; background: linear-gradient(135deg, #0c0c16 0%, #0f0f1a 100%); clip-path: inset(0 50% 0 0); }
+.ba-divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: var(--green); z-index: 10; box-shadow: 0 0 12px rgba(122,240,176,0.5); }
+.ba-handle {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  width: 36px; height: 36px; background: var(--bg); border: 2px solid var(--green);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 11; cursor: col-resize; box-shadow: 0 0 16px rgba(122,240,176,0.3);
+}
+.ba-handle-arrows { font-size: 12px; color: var(--green); font-family: monospace; letter-spacing: -4px; }
+
+/* Mockup wireframes */
+.mockup-before, .mockup-after { width: 100%; height: 100%; padding: 32px; display: flex; flex-direction: column; gap: 8px; }
+.mock-header { height: 28px; background: var(--border); display: flex; gap: 6px; align-items: center; padding: 0 12px; }
+.mock-dot { width: 6px; height: 6px; background: #303042; }
+.mock-banner { height: 60px; background: rgba(30,30,48,0.6); border: 1px dashed #252535; display: flex; align-items: center; justify-content: center; }
+.mock-banner span { font-family: var(--pixel); font-size: 6px; color: var(--text-dim); letter-spacing: 1px; }
+.mock-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; flex: 1; }
+.mock-card { background: rgba(30,30,48,0.4); border: 1px dashed #252535; display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.mock-img-ph { flex: 1; background: #1a1a28; }
+.mock-line { height: 4px; background: #252535; }
+.mock-line.short { width: 60%; }
+
+.mockup-after .mock-banner { background: rgba(122,240,176,0.06); border-color: rgba(122,240,176,0.15); }
+.mockup-after .mock-banner span { color: rgba(122,240,176,0.6); }
+.mockup-after .mock-card { background: rgba(20,20,36,0.8); border-color: rgba(122,240,176,0.1); }
+.mockup-after .mock-img-ph { background: rgba(122,240,176,0.05); }
+.mockup-after .mock-line { background: rgba(122,240,176,0.15); }
+
+/* Decision viz */
+.decision-viz {
+  display: flex; align-items: center; gap: 24px;
+  padding: 32px; background: var(--surface); border: 1px solid var(--border); margin-bottom: 32px;
+}
+.decision-time { text-align: center; flex: 1; }
+.decision-time-num { font-family: var(--pixel); font-size: 32px; display: block; margin-bottom: 8px; line-height: 1; }
+.decision-time-num.before-time { color: var(--text-dim); }
+.decision-time-num.after-time  { color: var(--amber); }
+.decision-time-label { font-size: 11px; color: var(--text-dim); letter-spacing: 1px; }
+.decision-arrow { font-family: var(--pixel); font-size: 10px; color: var(--amber); flex-shrink: 0; }
+.decision-desc { font-size: 12px; color: var(--text-dim); border-left: 1px solid var(--border); padding-left: 24px; flex: 1; line-height: 1.8; }
+
+/* Progress bars */
+.progress-item { margin-bottom: 20px; }
+.progress-header { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.progress-name { font-size: 12px; color: var(--text-dim); letter-spacing: 0.5px; }
+.progress-val { font-family: var(--pixel); font-size: 9px; color: var(--green); }
+.progress-item.blue .progress-val { color: var(--blue); }
+.progress-bar { height: 4px; background: var(--border); position: relative; overflow: hidden; }
+.progress-fill { height: 100%; width: 0%; background: var(--green); transition: width 1.5s ease; box-shadow: 0 0 8px rgba(122,240,176,0.5); }
+.progress-item.blue .progress-fill { background: var(--blue); box-shadow: 0 0 8px rgba(126,184,247,0.5); }
+
+/* Project detail list */
+.project-details { margin-top: 32px; display: flex; flex-direction: column; gap: 12px; }
+.detail-item { display: flex; gap: 12px; font-size: 13px; color: var(--text-dim); line-height: 1.7; }
+.detail-bullet { font-family: var(--pixel); font-size: 6px; color: var(--text-dim); margin-top: 4px; flex-shrink: 0; }
+
+.project-divider { max-width: 900px; margin: 0 auto 100px; padding: 0 48px; display: flex; align-items: center; gap: 16px; opacity: 0.3; }
+.project-divider-line { flex: 1; height: 1px; background: repeating-linear-gradient(to right, var(--border) 0px, var(--border) 4px, transparent 4px, transparent 10px); }
+.project-divider-dot { width: 4px; height: 4px; background: var(--text-dim); }
+
+/* ─────────────────────────────────────────
+   SKILLS
+───────────────────────────────────────── */
+#skills { padding: 120px 0; border-top: 1px solid var(--border); }
+
+.skills-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px; }
+.skill-category {
+  padding: 32px; background: var(--surface); border: 1px solid var(--border);
+  opacity: 0; transform: translateY(20px); transition: all 0.6s ease;
+}
+.skill-category.visible { opacity: 1; transform: translateY(0); }
+.skill-cat-label { font-family: var(--pixel); font-size: 7px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); letter-spacing: 2px; }
+.skill-cat-label.blue { color: var(--blue); }
+.skill-cat-label.amber { color: var(--amber); }
+.skill-cat-label.purple { color: var(--purple); }
+.skill-list { display: flex; flex-direction: column; gap: 10px; }
+.skill-item { font-size: 13px; color: var(--text-dim); display: flex; align-items: center; gap: 10px; line-height: 1.5; }
+.skill-dot { width: 4px; height: 4px; flex-shrink: 0; }
+.blue .skill-dot { background: var(--blue); }
+.amber .skill-dot { background: var(--amber); }
+.purple .skill-dot { background: var(--purple); }
+
+/* ─────────────────────────────────────────
+   CONTACT
+───────────────────────────────────────── */
+#contact { padding: 140px 0 60px; border-top: 1px solid var(--border); text-align: center; }
+.contact-title { font-family: var(--pixel); font-size: 10px; color: var(--text-dim); letter-spacing: 4px; margin-bottom: 48px; }
+/* 姓名：像素字体 */
+.contact-name { font-family: var(--pixel); font-size: 26px; color: var(--text); margin-bottom: 48px; letter-spacing: 4px; line-height: 1.6; }
+.contact-links { display: flex; gap: 2px; justify-content: center; flex-wrap: wrap; }
+.contact-link {
+  padding: 16px 32px; background: var(--surface); border: 1px solid var(--border);
+  font-family: var(--pixel); font-size: 8px;
+  color: var(--text-dim); text-decoration: none; letter-spacing: 2px;
+  transition: all 0.3s; display: flex; flex-direction: column; align-items: center; gap: 10px;
+}
+.contact-link:hover { border-color: var(--amber); color: var(--amber); }
+.contact-link-label { font-family: var(--pixel); font-size: 6px; color: var(--text-dim); letter-spacing: 2px; }
+.footer-note { margin-top: 40px; font-family: var(--pixel); font-size: 11px; color: var(--text-dim); letter-spacing: 2px; }
+
+/* ─────────────────────────────────────────
+   KEYFRAMES
+───────────────────────────────────────── */
+@keyframes dotPulse {
+  0%, 100% { opacity: 0.2; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.4); }
+}
+@keyframes scrollPulse {
+  0%, 100% { opacity: 0.3; transform: scaleY(1); }
+  50% { opacity: 0.8; transform: scaleY(0.85); }
+}
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@media (max-width: 768px) {
+  .identity-grid { grid-template-columns: 1fr; }
+  .skills-grid { grid-template-columns: 1fr; }
+  .decision-viz { flex-direction: column; }
+  .decision-desc { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 16px; }
+  .nav-cards { right: 24px; }
+  .container { padding: 0 24px; }
+  .project-block { padding: 0 24px; }
+  .process-grid { grid-template-columns: 1fr 1fr; }
+}
+
+/* ─────────────────────────────────────────
+   PROJECT DETAIL — INNER CONTENT STYLES
+───────────────────────────────────────── */
+.detail-hero { margin-bottom: 52px; }
+.detail-hero-tag {
+  font-family: var(--pixel); font-size: 7px; color: var(--text-dim);
+  letter-spacing: 3px; margin-bottom: 14px;
+}
+.detail-hero-title {
+  font-size: 28px; font-weight: 300; color: #fff;
+  margin-bottom: 18px; line-height: 1.35;
+}
+.detail-hero-desc {
+  font-size: 14px; color: var(--text-dim);
+  line-height: 1.9; max-width: 700px;
+}
+
+.detail-section { margin-bottom: 60px; }
+.detail-section-label {
+  font-family: var(--pixel); font-size: 11px; color: var(--amber);
+  letter-spacing: 3px; margin-bottom: 28px;
+  padding-bottom: 12px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px;
+}
+
+/* Process grid */
+.process-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px;
+}
+.process-step-box {
+  background: var(--surface); border: 1px solid var(--border);
+  padding: 20px 18px; position: relative;
+}
+.process-step-num {
+  font-family: var(--pixel); font-size: 9px; color: var(--amber);
+  margin-bottom: 10px; display: block;
+}
+.process-step-title {
+  font-size: 13px; color: var(--text); font-weight: 600;
+  margin-bottom: 8px; line-height: 1.4;
+}
+.process-step-desc { font-size: 13px; color: var(--text-dim); line-height: 1.7; }
+.process-step-arrow {
+  position: absolute; right: -9px; top: 50%; transform: translateY(-50%);
+  font-family: var(--pixel); font-size: 8px; color: var(--amber);
+  z-index: 1; background: var(--bg); padding: 2px 0;
+}
+
+/* Result highlight box */
+.result-highlight {
+  display: flex; gap: 2px; margin-bottom: 16px; flex-wrap: wrap;
+}
+.result-box {
+  flex: 1; min-width: 130px; padding: 22px 20px;
+  background: var(--surface); border: 1px solid var(--border); text-align: center;
+}
+.result-val {
+  font-family: var(--pixel); font-size: 20px; display: block;
+  margin-bottom: 8px; line-height: 1;
+}
+.result-val.amber { color: var(--amber); }
+.result-val.green { color: var(--green); }
+.result-val.blue  { color: var(--blue); }
+.result-val.purple { color: var(--purple); }
+.result-desc { font-size: 13px; color: var(--text-dim); letter-spacing: 0.5px; line-height: 1.5; }
+
+/* Key insights */
+.insight-list { display: flex; flex-direction: column; gap: 8px; }
+.insight-item {
+  display: flex; gap: 16px; padding: 16px 20px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-left: 2px solid var(--purple);
+}
+.insight-dot { font-family: var(--pixel); font-size: 6px; color: var(--purple); flex-shrink: 0; margin-top: 3px; }
+.insight-body { font-size: 13px; color: var(--text); line-height: 1.75; }
+.insight-body small { display: block; font-size: 12px; color: var(--text-dim); margin-top: 5px; }
+
+/* Image placeholders */
+.img-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 2px; }
+.img-ph {
+  aspect-ratio: 16/10; background: var(--surface);
+  border: 1px dashed rgba(255,255,255,0.08);
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 10px;
+}
+.img-ph-icon { font-family: var(--pixel); font-size: 10px; color: var(--text-dim); opacity: 0.3; }
+.img-ph-label { font-family: var(--pixel); font-size: 6px; color: var(--text-dim); letter-spacing: 2px; opacity: 0.4; }
+
+/* ── Reusable BA slider (class-based) ── */
+.ba-wrap {
+  position: relative; width: 100%; height: 320px;
+  overflow: hidden; border: 1px solid var(--border);
+  cursor: col-resize; user-select: none; background: var(--surface);
+  margin-bottom: 2px;
+}
+.ba-lbl {
+  position: absolute; top: 14px;
+  font-family: var(--pixel); font-size: 7px;
+  padding: 5px 10px; z-index: 5; pointer-events: none;
+}
+.ba-lbl.bl { left: 14px; color: var(--text-dim); background: rgba(4,4,8,0.85); }
+.ba-lbl.al { right: 14px; color: var(--green); background: rgba(4,4,8,0.85); }
+
+/* ── BA 标签亮灯系统 ── */
+.ba-label-row {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin-bottom: 2px;
+}
+.ba-label-item {
+  padding: 14px 8px; text-align: center;
+  font-family: var(--pixel); font-size: 11px; letter-spacing: 3px;
+  transition: background 0.4s ease, color 0.4s ease,
+              border-color 0.4s ease, box-shadow 0.4s ease;
+}
+.before-label {
+  background: rgba(255,255,255,0.03); color: rgba(255,255,255,0.22);
+  border: 1px solid rgba(255,255,255,0.07);
+}
+.after-label {
+  background: rgba(122,240,176,0.03); color: rgba(122,240,176,0.22);
+  border: 1px solid rgba(122,240,176,0.07);
+}
+/* 亮灯态 */
+.before-label.lit {
+  background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.95);
+  border-color: rgba(255,255,255,0.35);
+  box-shadow: 0 0 18px rgba(255,255,255,0.08);
+}
+.after-label.lit {
+  background: rgba(122,240,176,0.1); color: rgba(122,240,176,0.95);
+  border-color: rgba(122,240,176,0.45);
+  box-shadow: 0 0 18px rgba(122,240,176,0.18);
+}
+.ba-pane {
+  position: absolute; top: 0; bottom: 0; width: 100%;
+  display: flex; align-items: center; justify-content: center;
+}
+.ba-pane.before-pane { left: 0; background: linear-gradient(135deg, #0c0c16, #0f0f1a); }
+.ba-pane.after-pane  { left: 0; background: linear-gradient(135deg, #0c0c16, #0f0f1a); clip-path: inset(0 50% 0 0); }
+.ba-line { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: var(--green); z-index: 10; box-shadow: 0 0 12px rgba(122,240,176,0.5); }
+.ba-knob {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
+  width: 34px; height: 34px; background: var(--bg); border: 2px solid var(--green);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 11; cursor: col-resize; box-shadow: 0 0 14px rgba(122,240,176,0.3);
+  font-size: 11px; color: var(--green); font-family: monospace; letter-spacing: -4px;
+}
+
+/* Wireframe helpers for BA panels */
+.wf { width: 100%; height: 100%; padding: 20px 24px; display: flex; flex-direction: column; gap: 7px; }
+.wf-hdr { height: 24px; background: var(--border); display: flex; gap: 5px; align-items: center; padding: 0 10px; }
+.wf-dot { width: 5px; height: 5px; background: #303042; flex-shrink: 0; }
+.wf-band { padding: 10px 14px; border: 1px dashed #252535; display: flex; align-items: center; justify-content: center; }
+.wf-band span { font-family: var(--pixel); font-size: 6px; color: var(--text-dim); letter-spacing: 1px; }
+.wf-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; flex: 1; }
+.wf-card { background: rgba(30,30,48,0.4); border: 1px dashed #252535; display: flex; flex-direction: column; gap: 4px; padding: 7px; }
+.wf-img { flex: 1; background: #1a1a28; }
+.wf-ln { height: 3px; background: #252535; }
+.wf-ln.s { width: 55%; }
+.wf-chat { display: flex; flex-direction: column; gap: 6px; flex: 1; justify-content: flex-end; }
+.wf-bubble { padding: 7px 12px; border-radius: 0; font-family: var(--pixel); font-size: 5.5px; letter-spacing: 0.5px; max-width: 80%; line-height: 1.6; }
+.wf-bubble.usr { background: #1a1a28; color: var(--text-dim); align-self: flex-end; }
+.wf-bubble.ai  { background: rgba(122,240,176,0.07); border: 1px solid rgba(122,240,176,0.15); color: rgba(122,240,176,0.7); align-self: flex-start; }
+.wf-bubble.old { background: #1a1a28; border: 1px dashed #252535; color: var(--text-dim); align-self: flex-start; }
+.wf-list { display: flex; flex-direction: column; gap: 4px; }
+.wf-list-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px dashed #252535; }
+.wf-list-item.hi { border-color: rgba(122,240,176,0.2); background: rgba(122,240,176,0.04); }
+.wf-tag { height: 4px; flex: 1; background: #252535; }
+.wf-tag.g { background: rgba(122,240,176,0.2); }
+.wf-price { font-family: var(--pixel); font-size: 5px; color: var(--text-dim); }
+.wf-price.g { color: rgba(122,240,176,0.7); }
+.wf-row { display: flex; gap: 5px; align-items: center; }
+.wf-icon { width: 20px; height: 20px; background: #252535; flex-shrink: 0; }
+.wf-icon.g { background: rgba(122,240,176,0.1); border: 1px solid rgba(122,240,176,0.2); }
+.wf-body { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.wf-wave { height: 28px; display: flex; align-items: center; gap: 2px; padding: 0 8px; background: #1a1a28; flex: 1; }
+.wf-wave-bar { width: 2px; background: #303042; border-radius: 1px; }
+.wf-wave-bar.a { background: rgba(122,240,176,0.4); }
+.wf-input { height: 22px; background: #1a1a28; border: 1px dashed #252535; margin-top: 6px; display: flex; align-items: center; padding: 0 8px; }
+.wf-input span { font-family: var(--pixel); font-size: 5px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+
+<!-- ─────────────────────────────────────────
+     PERSISTENT STARFIELD CANVAS
+───────────────────────────────────────── -->
+<canvas id="starfield"></canvas>
+
+<!-- ─────────────────────────────────────────
+     INTRO OVERLAY
+───────────────────────────────────────── -->
+<div id="intro">
+
+  <!-- 星空底层（z:1，点击后星星渐渐出现）-->
+  <div id="space-scene">
+    <div id="stars-field"></div>
+  </div>
+
+  <!-- 太空舱首屏（z:5，点击后整体 fade out）-->
+  <div id="spaceship-phase">
+    <canvas id="sp-canvas"></canvas>
+    <div class="hud tl" id="hud-tl">
+      <div>NAV SYSTEM <span class="hud-highlight">ONLINE</span></div>
+      <div>SECTOR · <span class="hud-highlight">MILKY WAY</span></div>
+      <div>COORD · 26.4° / -29.0°</div>
+    </div>
+    <div class="hud tr" id="hud-tr">
+      <div><span class="hud-highlight">卜丝丝</span> · PORTFOLIO</div>
+      <div>PRODUCT MANAGER</div>
+      <div>SYS STATUS · READY</div>
+    </div>
+    <div class="hud bl" id="hud-bl">
+      <div>VELOCITY · <span class="hud-highlight">0.00 AU/s</span></div>
+      <div>DEPTH · SURFACE</div>
+    </div>
+    <div class="hud br" id="hud-br">
+      <div><span class="hud-highlight">BEIJING</span> · CHINA</div>
+      <div>BJTU · MS DESIGN</div>
+    </div>
+    <div class="sp-nav-strip" id="sp-nav-strip">
+      <div class="sp-nav-item">个人介绍</div>
+      <div class="sp-nav-item">工作经历</div>
+      <div class="sp-nav-item">项目展示</div>
+      <div class="sp-nav-item">技能</div>
+      <div class="sp-nav-item">联系</div>
+    </div>
+    <!-- 滚动提示 -->
+    <div id="click-hint">SCROLL TO EXPLORE</div>
+  </div>
+
+  <!-- 星球（z:6，高于太空舱层，点击后留在原位再移动）-->
+  <div id="planet-wrap">
+    <canvas id="planet-cvs" width="80" height="80"></canvas>
+    <div class="glow-ring r1"></div>
+    <div class="glow-ring r2"></div>
+    <div class="glow-ring r3"></div>
+  </div>
+
+  <!-- warp canvas（短暂粒子，不强制使用）-->
+  <canvas id="warp-canvas"></canvas>
+
+  <!-- PHASE 4: NAV LAYOUT -->
+  <div id="nav-layout">
+    <!-- 滚动提示 -->
+    <div class="nav-scroll-hint" id="nav-scroll-hint">
+      SCROLL TO EXPLORE
+      <div class="nav-scroll-line"></div>
+    </div>
+  </div>
+
+</div><!-- /intro -->
+
+<!-- 第三张画面：顶部导航 + 中央个人介绍 -->
+<div id="pixel-nav-wrap">
+
+  <!-- 顶部像素导航 -->
+  <div id="intro-top-nav">
+    <span class="intro-nav-item" data-href="#identity">HOME</span>
+    <span class="intro-nav-item" data-href="#identity">ABOUT</span>
+    <span class="intro-nav-item" data-href="#projects">WORK</span>
+    <span class="intro-nav-item" data-href="#contact">CONTACT</span>
+  </div>
+
+  <!-- 中央个人介绍 -->
+  <div id="intro-center">
+    <!-- Hi! I am Alyssa -->
+    <div class="intro-line">
+      <span class="intro-word">Hi! I am</span>
+      <span class="intro-pill pill-light">Alyssa</span>
+    </div>
+    <!-- an AI PM from China -->
+    <div class="intro-line">
+      <span class="intro-word">an</span>
+      <span class="intro-pill pill-gray">AI PM</span>
+      <span class="intro-word">from</span>
+      <span class="intro-pill pill-light">China</span>
+    </div>
+    <!-- 你好，我是 卜丝丝 -->
+    <div class="intro-line">
+      <span class="intro-word cn">你好，我是</span>
+      <span class="intro-pill pill-light">卜<em>丝丝</em></span>
+    </div>
+  </div>
+
+</div>
+
+<!-- ─────────────────────────────────────────
+     MAIN SCROLLABLE PAGE
+───────────────────────────────────────── -->
+<div id="page-content">
+
+  <nav>
+    <ul class="nav-links">
+      <li><a href="#identity" data-nav="home">HOME</a></li>
+      <li><a href="#identity" data-nav="about">ABOUT</a></li>
+      <li><a href="#experience" data-nav="work">WORK</a></li>
+      <li><a href="#contact" data-nav="contact">CONTACT</a></li>
+    </ul>
+  </nav>
+
+  <!-- IDENTITY -->
+  <section id="identity" style="padding-top: 120px;">
+    <div class="container">
+      <div class="section-tag">[ <span>01</span> · 关于我 ]</div>
+      <div class="identity-grid">
+
+        <!-- Left: text + stats -->
+        <div>
+          <div class="identity-intro reveal" style="margin-bottom:48px;">
+            一个相信 <em>AGI</em> 的人，用<em>交互设计</em>理解用户，用 <em>AI Coding</em> 交付未来。
+          </div>
+          <div class="identity-meta reveal">
+            <div class="meta-row">
+              <span class="meta-num">GPA 3.90</span>
+              <span class="meta-label">北京交通大学 硕士 · 数字媒体设计（交互方向）</span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-num">3×</span>
+              <span class="meta-label">省级设计一等奖 · 专业排名 1/45</span>
+            </div>
+            <div class="meta-row">
+              <span class="meta-num">CET-6</span>
+              <span class="meta-label">英语 · 校辩论赛第一名</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: galaxy illustration -->
+        <div class="identity-image-col reveal">
+          <div class="galaxy-illus">
+            <img src="bfd6542bda2c80ac87ac899b853ad444.jpg" alt="profile photo" onerror="this.parentElement.style.background='linear-gradient(135deg,#0a0a14,#121220)'">
+            <div class="illus-label">GALAXY · 银河</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- EXPERIENCE -->
+  <section id="experience">
+    <div class="container">
+      <div class="section-tag">[ <span>02</span> · 工作经历 ]</div>
+      <div class="timeline">
+
+        <div class="exp-item current">
+          <div class="exp-dot"></div>
+          <div class="exp-header">
+            <span class="exp-company">美团</span>
+            <span class="exp-role">平台用增部 · 产品经理</span>
+            <span class="exp-date">2025.06 → NOW</span>
+          </div>
+          <div class="exp-tags">
+            <span class="exp-tag blue">C 端</span>
+            <span class="exp-tag blue">AI 导购</span>
+            <span class="exp-tag amber">流量分发</span>
+            <span class="exp-tag amber">本地生活</span>
+          </div>
+          <div class="exp-desc">负责分销 C 端千万级产品的交互策略，及分销＋私域场域的 AI 应用建设。</div>
+          <div class="exp-highlight">
+            <div class="exp-highlight-label">✦ 代表成就</div>
+            <div class="exp-highlight-text">Hackathon 进入决赛 · 分销中心页改版访购提升 5.6pp · AI 导购助手灰度上线</div>
+          </div>
+        </div>
+
+        <div class="exp-item">
+          <div class="exp-dot"></div>
+          <div class="exp-header">
+            <span class="exp-company">百度</span>
+            <span class="exp-role">AI 创新产品部 · 产品经理实习</span>
+            <span class="exp-date">2024.10 → 2025.02</span>
+          </div>
+          <div class="exp-tags">
+            <span class="exp-tag blue">C 端</span>
+            <span class="exp-tag blue">AI 多模态</span>
+            <span class="exp-tag purple">搜索</span>
+          </div>
+          <div class="exp-desc">协助百度 APP 中 AI 助手打电话功能的开发和迭代。</div>
+          <div class="exp-highlight">
+            <div class="exp-highlight-label">✦ 代表成就</div>
+            <div class="exp-highlight-text">开口率提升 4.7PP（0.4%→5.1%）· 人均轮次提升 22%</div>
+          </div>
+        </div>
+
+        <div class="exp-item">
+          <div class="exp-dot"></div>
+          <div class="exp-header">
+            <span class="exp-company">百川智能</span>
+            <span class="exp-role">AI 医疗产品部 · 产品经理实习</span>
+            <span class="exp-date">2024.05 → 2024.10</span>
+          </div>
+          <div class="exp-tags">
+            <span class="exp-tag green">AI 医疗</span>
+            <span class="exp-tag green">大模型</span>
+          </div>
+          <div class="exp-desc">协助部分 AI 医疗产品的开发，以及沟通策略的迭代。</div>
+          <div class="exp-highlight">
+            <div class="exp-highlight-label">✦ 代表成就</div>
+            <div class="exp-highlight-text">妙答 AI 医生产品上线 · 上海人工智能大会展示 · 月好评率 89%</div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- PROJECTS -->
+  <!-- ═══ PROJECT CARD CAROUSEL ═══ -->
+  <section id="projects">
+    <div class="container" style="padding-bottom:0;">
+      <div class="section-tag">[ <span>03</span> · 具体项目 ]</div>
+    </div>
+
+    <!-- 当前卡片简介（顶部） -->
+    <div id="proj-info">
+      <div id="proj-info-tag">美团 · 平台用增部</div>
+      <div id="proj-info-name">分销中心改版</div>
+      <button id="proj-cta" onclick="openProjDetail(currentProj)">立即查看 ›</button>
+    </div>
+
+    <!-- 卡片扇形排列 -->
+    <div id="proj-deck">
+      <!-- cards injected by JS -->
+    </div>
+
+    <!-- 左右箭头 -->
+    <div id="deck-nav">
+      <button class="deck-arr" id="deck-prev" onclick="moveCard(-1)">‹</button>
+      <button class="deck-arr" id="deck-next" onclick="moveCard(1)">›</button>
+    </div>
+  </section>
+
+  <!-- proj-detail moved to body level below -->
+
+  <!-- 隐藏的项目详情内容 -->
+  <div style="display:none;" id="proj-hidden-content">
+
+    <!-- ══ PROJECT 1 ══ 分销中心改版 -->
+    <div class="project-block">
+      <div class="detail-hero">
+        <div class="detail-hero-tag">PROJECT 01 · 美团 · 平台用增部</div>
+        <h3 class="detail-hero-title">分销中心页重构改版</h3>
+        <p class="detail-hero-desc">主导美团联盟分销 C 端千万级产品分销中心页全面改版。通过用户深访与数据分析精准定位核心问题：页面杂乱、流量承接转化率低、Cross 心智缺失。制定「基础·性能·增量」三期迭代路径并完整落地，一期 A/B 上线后访购率提升 5.6pp。</p>
+      </div>
+
+      <!-- 流程 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目流程</div>
+        <div class="process-grid">
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 01</span>
+              <div class="process-step-title">用户深访</div>
+              <div class="process-step-desc">深访 10 名核心用户，定性洞察：页面信息杂乱、促销混排难找目标商品、Cross 品类心智不足。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 02</span>
+              <div class="process-step-title">数据诊断 + 竞品分析</div>
+              <div class="process-step-desc">漏斗数据拆解，定位访购率偏低节点；横向对标头部分销平台布局策略，明确优化方向。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 03</span>
+              <div class="process-step-title">三期路径制定</div>
+              <div class="process-step-desc">拆解「基础·性能·增量」三期迭代路径，对齐多方资源，明确各期目标与验收指标。</div>
+            </div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 04</span>
+              <div class="process-step-title">一期落地：迁移架构</div>
+              <div class="process-step-desc">重构页面架构，整体优化交互设计，缩短核心路径，减少用户决策层级。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 05</span>
+              <div class="process-step-title">A/B 测试上线</div>
+              <div class="process-step-desc">灰度 A/B 测试，持续监测访购率、UV 价值等核心指标，验证改版有效性。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 06</span>
+              <div class="process-step-title">三期增量：Cross 推荐</div>
+              <div class="process-step-desc">建立跨品类心智，引入算法驱动的多业务 Cross 商品推荐，挖掘用户跨品类交易潜力。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 改版对比：两组 BA 滑块并列 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 改版对比</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+
+          <!-- 领前：领取前的页面状态 -->
+          <!-- 领前 -->
+          <div class="ba-group">
+            <div style="font-family:var(--pixel);font-size:8px;color:var(--amber);letter-spacing:2px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);">01 · 领前状态</div>
+            <div class="ba-label-row">
+              <div class="ba-label-item before-label lit">BEFORE</div>
+              <div class="ba-label-item after-label">AFTER</div>
+            </div>
+            <div class="ba-wrap" style="height:auto;background:#111;">
+              <img src="proj1-before-correct.png" style="width:100%;display:block;" alt="改版前">
+              <div class="after-pane" style="position:absolute;inset:0;overflow:hidden;">
+                <img src="proj1-qian-after.png" style="width:100%;display:block;" alt="改版后">
+              </div>
+              <div class="ba-line"></div>
+              <div class="ba-knob">◁▷</div>
+            </div>
+            <div style="font-size:12px;color:var(--text-dim);padding:8px 0;text-align:center;letter-spacing:1px;">← 左滑看 AFTER · 右滑看 BEFORE</div>
+          </div>
+
+          <!-- 领后 -->
+          <div class="ba-group">
+            <div style="font-family:var(--pixel);font-size:8px;color:var(--amber);letter-spacing:2px;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);">02 · 领后状态</div>
+            <div class="ba-label-row">
+              <div class="ba-label-item before-label lit">BEFORE</div>
+              <div class="ba-label-item after-label">AFTER</div>
+            </div>
+            <div class="ba-wrap" style="height:auto;background:#111;">
+              <img src="proj1-hou-before.jpg" style="width:100%;display:block;" alt="改版前">
+              <div class="after-pane" style="position:absolute;inset:0;overflow:hidden;">
+                <img src="proj1-hou-after.png" style="width:100%;display:block;" alt="改版后">
+              </div>
+              <div class="ba-line"></div>
+              <div class="ba-knob">◁▷</div>
+            </div>
+            <div style="font-size:12px;color:var(--text-dim);padding:8px 0;text-align:center;letter-spacing:1px;">← 左滑看 AFTER · 右滑看 BEFORE</div>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- 成果 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目成果</div>
+        <div class="result-highlight">
+          <div class="result-box"><span class="result-val green">+5.6pp</span><div class="result-desc">一期 A/B 上线<br>访购率提升</div></div>
+          <div class="result-box"><span class="result-val blue">53.9%</span><div class="result-desc">用户跨品类<br>交易潜力挖掘</div></div>
+          <div class="result-box"><span class="result-val amber">3 期</span><div class="result-desc">完整迭代路径<br>基础·性能·增量</div></div>
+        </div>
+      </div>
+
+      <!-- 核心洞察 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 核心洞察</div>
+        <div class="insight-list">
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">页面杂乱不是视觉问题，是信息架构问题——用户在多促销混排中找不到决策锚点，缩短路径比美化界面更有效。<small>迁移架构后用户点击深度平均减少 1.8 层</small></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">Cross 品类推荐的关键不是"推什么"，而是"在哪个场景推"——在用户刚完成一次交易后的空窗期承接，转化效率最高。<small>数据显示 53.9% 用户有跨品类消费意愿但未被激活</small></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">三期路径能落地的核心是在制定之初就对齐了各方利益：基础期降运营成本、性能期提用户体验、增量期提业务指标，每期都有明确的资源 owner。</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ══ PROJECT 2 ══ AI 套餐搭配 -->
+    <div class="project-block">
+      <div class="detail-hero">
+        <div class="detail-hero-tag">PROJECT 02 · 美团 · Hackathon 决赛</div>
+        <h3 class="detail-hero-title">AI 个性化套餐搭配</h3>
+        <p class="detail-hero-desc">针对团购套餐固化、用户选择困难的核心痛点，主导设计并用 AI Coding 快速落地 BC 联动博弈的个性化套餐方案。C 端用户输入口味与预算，AI 生成最优套餐；B 端商家一键托管库存与利润数据，实现零手动配置。最终入围 Hackathon 决赛，获多次内部活水邀约。</p>
+      </div>
+
+      <!-- 流程 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目流程</div>
+        <div class="process-grid">
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 01</span>
+              <div class="process-step-title">痛点洞察</div>
+              <div class="process-step-desc">用研发现：团购套餐固化、选择困难是用户流失核心原因；商家配置成本高，难以灵活调整。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 02</span>
+              <div class="process-step-title">BC 联动框架设计</div>
+              <div class="process-step-desc">设计 BC 双端联动博弈框架：B 端授权数据，AI 自动优化；C 端实时感知，个性匹配生成。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 03</span>
+              <div class="process-step-title">C 端产品设计</div>
+              <div class="process-step-desc">设计「AI 套餐搭配助手」：用户输入口味偏好与预算，AI 实时生成最优套餐组合，支持一键确认。</div>
+            </div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 04</span>
+              <div class="process-step-title">B 端产品设计</div>
+              <div class="process-step-desc">设计「AI 托管后台」：商家一键上传库存/利润数据，AI 根据利润目标自动定价与套餐优化。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 05</span>
+              <div class="process-step-title">AI Coding 快速落地</div>
+              <div class="process-step-desc">使用 AI Coding 工具快速开发可交互 Demo，实现完整 BC 联动链路演示，大幅缩短开发周期。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 06</span>
+              <div class="process-step-title">Hackathon 决赛答辩</div>
+              <div class="process-step-desc">入围决赛，完整呈现 BC 联动方案，获评委认可，后续收到多次内部活水邀约。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 产品演示视频 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 产品演示</div>
+        <video
+          src="hack-demo.mp4"
+          controls
+          style="width:100%;display:block;border:1px solid var(--border);background:#000;"
+          preload="metadata">
+        </video>
+      </div>
+
+      <!-- 成果 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目成果</div>
+        <div class="result-highlight">
+          <div class="result-box"><span class="result-val amber">10×</span><div class="result-desc">用户决策效率提升<br>30min → 3min</div></div>
+          <div class="result-box"><span class="result-val blue">BC 联动</span><div class="result-desc">商家零手动配置<br>AI 自动生成高转化套餐</div></div>
+          <div class="result-box"><span class="result-val purple">决赛</span><div class="result-desc">Hackathon 入围决赛<br>多次内部活水邀约</div></div>
+        </div>
+      </div>
+
+      <!-- 核心洞察 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 核心洞察</div>
+        <div class="insight-list">
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">团购决策困难的本质是"信息不对称"——用户不知道什么组合最适合自己，商家不知道什么套餐转化最好。AI 的价值是同时解决两端的信息问题。</div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">BC 联动的关键设计是「利润优先」排序而非「销量优先」——让商家愿意授权数据，是整个方案能跑通的前提。<small>商家利润目标驱动 AI 自动优化套餐组合</small></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">Hackathon 的核心竞争力不是技术复杂度，而是洞察清晰 + 方案闭环。BC 双端同时解决才能让投资方看到完整的商业价值链路。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- C 端截图 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ C 端 AI套餐助手 · 小搭 · 关键界面</div>
+
+        <!-- 第一行：入口 / 首页 / 引导输入 / 对话流 -->
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px;">
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">入口</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-02-entry.png" style="width:100%;display:block;" alt="入口"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">首页</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-01-home.png" style="width:100%;display:block;" alt="首页"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">引导输入</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-03-input.png" style="width:100%;display:block;" alt="引导输入"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">对话流</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-04-chat.png" style="width:100%;display:block;" alt="对话流"></div>
+          </div>
+        </div>
+
+        <!-- 第二行：套餐对比页 / 半屏思考态 / 套餐详情页-可替换单品 / 全屏思考态 -->
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">套餐对比页</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-05-compare.png" style="width:100%;display:block;" alt="套餐对比页"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">半屏思考态</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-06-think-half.png" style="width:100%;display:block;" alt="半屏思考态"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">套餐详情页-可替换单品</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-07-detail.png" style="width:100%;display:block;" alt="套餐详情页-可替换单品"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">全屏思考态</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-08-think-full.png" style="width:100%;display:block;" alt="全屏思考态"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- B 端截图 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ B 端 AI托管助手 · 餐小托 · 关键界面</div>
+
+        <!-- 介绍页 / 冷启页 / 中间页 / 对话页 -->
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">介绍页</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-b01-intro.png" style="width:100%;display:block;" alt="介绍页"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">冷启页</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-b02-cold.png" style="width:100%;display:block;" alt="冷启页"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">中间页</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-b03-mid.png" style="width:100%;display:block;" alt="中间页"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">对话页</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="hack-b04-chat.png" style="width:100%;display:block;" alt="对话页"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ PROJECT 3 ══ AI 打电话 -->
+    <div class="project-block">
+      <div class="detail-hero">
+        <div class="detail-hero-tag">PROJECT 03 · 百度 · AI 创新产品部</div>
+        <h3 class="detail-hero-title">AI 助手打电话 v2.0 迭代</h3>
+        <p class="detail-hero-desc">协助百度 APP 中 AI 助手打电话功能的开发与迭代。通过多层漏斗数据分析与 query 分析，精准定位开口率低的核心卡点，输出模型及产品策略迭代方案，最终开口率从 0.4% 提升至 5.1%，人均对话轮次提升 22%，响应时延从 4s 降至 1.5s。</p>
+      </div>
+
+      <!-- 流程 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目流程</div>
+        <div class="process-grid">
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 01</span>
+              <div class="process-step-title">漏斗数据拆解</div>
+              <div class="process-step-desc">多层漏斗分析，定位「开口率低（0.4%）」为核心卡点——用户触达后无法有效启动对话。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 02</span>
+              <div class="process-step-title">Query 分析</div>
+              <div class="process-step-desc">分析用户真实 query 模式，识别高意图、高转化场景，明确模型优化的目标场景边界。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 03</span>
+              <div class="process-step-title">模型迭代方案</div>
+              <div class="process-step-desc">满足效果 gsb 评测要求，输出模型策略迭代方向，推动研发团队持续优化模型表达能力。</div>
+            </div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 04</span>
+              <div class="process-step-title">招呼语术优化</div>
+              <div class="process-step-desc">迭代 AI 助手打电话的招呼语术策略，提升对话引导自然度；新增短轮记忆功能，增加对话连贯性。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 05</span>
+              <div class="process-step-title">时延优化</div>
+              <div class="process-step-desc">产品侧推动响应时延优化，从 4s 降至 1.5s，显著提升用户等待体验，降低流失率。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 06</span>
+              <div class="process-step-title">结果验证</div>
+              <div class="process-step-desc">开口率 0.4%→5.1%（+4.7PP），人均轮次提升 22%，响应时延↓62.5%，多指标全面改善。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 改版对比 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 交互对比 · AI 电话对话体验</div>
+        <div class="ba-wrap">
+          <div class="ba-lbl bl">改版前 v1.0</div>
+          <div class="ba-lbl al">改版后 v2.0</div>
+          <div class="ba-pane before-pane">
+            <div class="wf" style="justify-content:center;">
+              <div class="wf-hdr"><div class="wf-dot"></div><div class="wf-dot"></div></div>
+              <div class="wf-band" style="height:28px;"><span>AI 助手打电话 · v1.0</span></div>
+              <div class="wf-chat" style="flex:1;">
+                <div class="wf-bubble old">你好，请问有什么可以帮您？</div>
+                <div class="wf-bubble usr">我想查快递</div>
+                <div class="wf-bubble old">请稍等... [4s 响应]<br>好的，请提供单号</div>
+                <div style="display:flex;gap:6px;align-items:center;padding:6px 0;">
+                  <div class="wf-wave">
+                    <div class="wf-wave-bar" style="height:8px;"></div>
+                    <div class="wf-wave-bar" style="height:12px;"></div>
+                    <div class="wf-wave-bar" style="height:6px;"></div>
+                    <div class="wf-wave-bar" style="height:10px;"></div>
+                    <div class="wf-wave-bar" style="height:8px;"></div>
+                  </div>
+                </div>
+              </div>
+              <div style="font-family:var(--pixel);font-size:5.5px;color:var(--text-dim);text-align:center;">开口率 0.4% · 无记忆 · 时延 4s</div>
+            </div>
+          </div>
+          <div class="ba-pane after-pane">
+            <div class="wf" style="justify-content:center;">
+              <div class="wf-hdr"><div class="wf-dot"></div><div class="wf-dot"></div></div>
+              <div class="wf-band" style="height:28px;background:rgba(126,184,247,0.05);border-color:rgba(126,184,247,0.15);"><span style="color:rgba(126,184,247,0.65);">AI 助手打电话 · v2.0</span></div>
+              <div class="wf-chat" style="flex:1;">
+                <div class="wf-bubble ai">✦ 您好！上次帮您查到的快递<br>今天已签收，还需要帮忙吗？</div>
+                <div class="wf-bubble usr">帮我打给客服投诉</div>
+                <div class="wf-bubble ai">好的，已自动拨号中...<br>[1.5s 响应 · 记忆上下文]</div>
+                <div style="display:flex;gap:6px;align-items:center;padding:6px 0;">
+                  <div class="wf-wave">
+                    <div class="wf-wave-bar a" style="height:10px;"></div>
+                    <div class="wf-wave-bar a" style="height:18px;"></div>
+                    <div class="wf-wave-bar a" style="height:12px;"></div>
+                    <div class="wf-wave-bar a" style="height:22px;"></div>
+                    <div class="wf-wave-bar a" style="height:14px;"></div>
+                  </div>
+                </div>
+              </div>
+              <div style="font-family:var(--pixel);font-size:5.5px;color:rgba(126,184,247,0.6);text-align:center;">开口率 5.1% · 短轮记忆 · 时延 1.5s</div>
+            </div>
+          </div>
+          <div class="ba-line" style="background:var(--blue);box-shadow:0 0 12px rgba(126,184,247,0.5);"></div>
+          <div class="ba-knob" style="border-color:var(--blue);box-shadow:0 0 14px rgba(126,184,247,0.3);">◁▷</div>
+        </div>
+        <div style="font-family:var(--pixel);font-size:6px;color:var(--text-dim);padding:8px;text-align:center;letter-spacing:1px;">← 拖动滑块查看改版前后对比</div>
+      </div>
+
+      <!-- 成果 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目成果</div>
+        <div class="result-highlight">
+          <div class="result-box"><span class="result-val blue">+4.7PP</span><div class="result-desc">开口率提升<br>0.4% → 5.1%</div></div>
+          <div class="result-box"><span class="result-val green">+22%</span><div class="result-desc">人均对话轮次<br>对话深度提升</div></div>
+          <div class="result-box"><span class="result-val amber">↓62.5%</span><div class="result-desc">响应时延优化<br>4s → 1.5s</div></div>
+        </div>
+        <div style="margin-top:2px;">
+          <div class="progress-item blue">
+            <div class="progress-header"><span class="progress-name">开口率</span><span class="progress-val">0.4% → 5.1%（+4.7PP）</span></div>
+            <div class="progress-bar"><div class="progress-fill" data-width="93"></div></div>
+          </div>
+          <div class="progress-item" style="margin-top:16px;">
+            <div class="progress-header"><span class="progress-name">人均对话轮次</span><span class="progress-val">提升 22%</span></div>
+            <div class="progress-bar"><div class="progress-fill" data-width="68"></div></div>
+          </div>
+          <div class="progress-item" style="margin-top:16px;">
+            <div class="progress-header"><span class="progress-name">响应时延优化</span><span class="progress-val">4s → 1.5s（↓62.5%）</span></div>
+            <div class="progress-bar"><div class="progress-fill" data-width="80"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 核心洞察 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 核心洞察</div>
+        <div class="insight-list">
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">开口率低的根因不是用户不需要，而是第一句话没有建立信任——招呼语改为「记住用户上次任务」后，用户愿意继续对话的比例大幅提升。</div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">时延是 AI 语音产品的「隐形杀手」——4s 的等待让用户默认对话已经失败，降至 1.5s 之后用户的认知才从「等待」切换到「交互」。<small>用户容忍时延阈值约为 2s，1.5s 是合理安全线</small></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">短轮记忆功能看似是技术优化，实质是「人格化」——让 AI 从一个工具变成一个记得你的助手，对对话深度的提升远超预期。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 图片 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目截图</div>
+        <div class="img-gallery">
+          <div class="img-ph"><div class="img-ph-icon">[ IMG ]</div><div class="img-ph-label">漏斗分析报告</div></div>
+          <div class="img-ph"><div class="img-ph-icon">[ IMG ]</div><div class="img-ph-label">AI 助手界面 v2.0</div></div>
+          <div class="img-ph"><div class="img-ph-icon">[ IMG ]</div><div class="img-ph-label">数据指标对比</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ PROJECT 4 ══ 妙答 AI 医生 -->
+    <div class="project-block">
+      <div class="detail-hero">
+        <div class="detail-hero-tag">PROJECT 04 · 百川智能 · AI 医疗产品部</div>
+        <h3 class="detail-hero-title">妙答 AI 医生产品上线</h3>
+        <p class="detail-hero-desc">协助搭建「观测口」产品，以小程序形态上线收集用户反馈并持续迭代。通过 Multi-agent 架构进行模型 PE 设计，搭建情绪关怀输出链路，完成整体产品原型图设计。项目在上海人工智能大会展示并获高度反馈，30 天次日留存提升 12%，月好评率 89%。</p>
+      </div>
+
+      <!-- 流程 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目流程</div>
+        <div class="process-grid">
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 01</span>
+              <div class="process-step-title">产品立项</div>
+              <div class="process-step-desc">搭建「观测口」产品——以小程序形态快速上线，用真实用户反馈验证 AI 医生模型能力边界。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 02</span>
+              <div class="process-step-title">Multi-agent 架构设计</div>
+              <div class="process-step-desc">基于 Multi-agent 搭建模型 PE 设计方案，设计情绪感知→关怀输出的完整 agent 链路。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 03</span>
+              <div class="process-step-title">原型图设计</div>
+              <div class="process-step-desc">完成整体产品 UE/UX 原型图设计，确保医疗场景下的对话流程自然流畅、信息层级清晰。</div>
+            </div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 04</span>
+              <div class="process-step-title">持续迭代优化</div>
+              <div class="process-step-desc">上线后持续 query 分析，识别模型情绪关怀输出的薄弱场景，迭代改进模型策略与产品流程。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 05</span>
+              <div class="process-step-title">AI 大会展示</div>
+              <div class="process-step-desc">在上海人工智能大会进行产品 Demo 展示，获主办方与行业专家高度认可与反馈。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 06</span>
+              <div class="process-step-title">数据验证</div>
+              <div class="process-step-desc">30 天后次日留存提升 12%，月好评率 89%，验证情绪关怀功能对用户粘性的正向影响。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 改版对比 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 体验对比 · AI 医生对话设计</div>
+        <div class="ba-wrap">
+          <div class="ba-lbl bl">普通问答模式</div>
+          <div class="ba-lbl al">情绪关怀模式</div>
+          <div class="ba-pane before-pane">
+            <div class="wf" style="justify-content:center;">
+              <div class="wf-hdr"><div class="wf-dot"></div><div class="wf-dot"></div></div>
+              <div class="wf-band" style="height:28px;"><span>AI 医生 · 普通问答</span></div>
+              <div class="wf-chat" style="flex:1;">
+                <div class="wf-bubble usr">我最近总是头疼，很担心</div>
+                <div class="wf-bubble old">头痛可能由多种原因引起：<br>1.紧张性头痛 2.偏头痛<br>3.高血压 建议就医检查。</div>
+              </div>
+              <div style="font-family:var(--pixel);font-size:5.5px;color:var(--text-dim);text-align:center;">仅提供信息 · 无情绪感知 · 用户感到冷漠</div>
+            </div>
+          </div>
+          <div class="ba-pane after-pane">
+            <div class="wf" style="justify-content:center;">
+              <div class="wf-hdr"><div class="wf-dot"></div><div class="wf-dot"></div></div>
+              <div class="wf-band" style="height:28px;background:rgba(122,240,176,0.05);border-color:rgba(122,240,176,0.15);"><span style="color:rgba(122,240,176,0.65);">妙答 AI 医生 · 情绪关怀</span></div>
+              <div class="wf-chat" style="flex:1;">
+                <div class="wf-bubble usr">我最近总是头疼，很担心</div>
+                <div class="wf-bubble ai">✦ 听起来您最近压力不小。<br>头疼确实让人很不安，先深呼吸。<br>能告诉我头疼是什么时候开始的吗？</div>
+              </div>
+              <div style="font-family:var(--pixel);font-size:5.5px;color:rgba(122,240,176,0.6);text-align:center;">情绪感知 → 共情关怀 → 引导追问 · 好评率 89%</div>
+            </div>
+          </div>
+          <div class="ba-line" style="background:var(--purple);box-shadow:0 0 12px rgba(200,168,248,0.5);"></div>
+          <div class="ba-knob" style="border-color:var(--purple);box-shadow:0 0 14px rgba(200,168,248,0.3);">◁▷</div>
+        </div>
+        <div style="font-family:var(--pixel);font-size:6px;color:var(--text-dim);padding:8px;text-align:center;letter-spacing:1px;">← 拖动滑块查看体验差异</div>
+      </div>
+
+      <!-- 成果 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目成果</div>
+        <div class="result-highlight">
+          <div class="result-box"><span class="result-val green counter" data-target="12" data-suffix="%↑">0</span><div class="result-desc">30 天次日留存<br>提升幅度</div></div>
+          <div class="result-box"><span class="result-val amber counter" data-target="89" data-suffix="%">0</span><div class="result-desc">月好评率<br>持续稳定</div></div>
+          <div class="result-box"><span class="result-val purple">AI 大会</span><div class="result-desc">上海人工智能大会<br>获高度反馈</div></div>
+        </div>
+      </div>
+
+      <!-- 核心洞察 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 核心洞察</div>
+        <div class="insight-list">
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">医疗 AI 的核心壁垒不是「知道答案」，而是「如何说答案」——情绪关怀让用户愿意继续对话，进而获得更准确的诊断信息。<small>情绪感知模块上线后留存率显著改善</small></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">「观测口」产品的设计理念是用最小成本收集最真实的反馈——小程序形态让用户门槛极低，产生的 query 数据质量远高于问卷调研。</div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">Multi-agent 架构在医疗场景的核心价值是「分工专一」——情绪 agent 专注共情，知识 agent 专注准确性，两者协同比单模型输出质量更稳定。</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 图片 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目截图</div>
+        <div class="img-gallery">
+          <div class="img-ph"><div class="img-ph-icon">[ IMG ]</div><div class="img-ph-label">妙答 AI 医生界面</div></div>
+          <div class="img-ph"><div class="img-ph-icon">[ IMG ]</div><div class="img-ph-label">Multi-agent 架构图</div></div>
+          <div class="img-ph"><div class="img-ph-icon">[ IMG ]</div><div class="img-ph-label">上海 AI 大会展示</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ PROJECT 5 ══ 生图 Skill -->
+    <div class="project-block">
+      <div class="detail-hero">
+        <div class="detail-hero-tag">PROJECT 05 · 美团 · 平台用增部</div>
+        <h3 class="detail-hero-title">商品&活动素材生图 Skill</h3>
+        <p class="detail-hero-desc">主导将素材生产从设计师人工链路全面替换为 AI 自动化链路。通过 Vibe Coding 快速搭建生图 pipeline，单张素材生产时间从 1h 设计人力压缩至 10s，上线后业务全量采用。后续将能力抽象为素材生产平台，运营通过自然语言即可完成多资源位、多场景素材脚本生成，实现跨业务低成本复用。</p>
+      </div>
+
+      <!-- 流程 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目流程</div>
+        <div class="process-grid">
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 01</span>
+              <div class="process-step-title">问题诊断</div>
+              <div class="process-step-desc">设计师手工制作素材效率极低（1张≈1h），资源位多、场景多，设计排期长期不足，成为业务瓶颈。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 02</span>
+              <div class="process-step-title">AI 工具调研</div>
+              <div class="process-step-desc">系统评估多款 AI 生图工具的能力边界与风格可控性，确定选型方案与生图链路架构。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 03</span>
+              <div class="process-step-title">Skill 搭建</div>
+              <div class="process-step-desc">通过 Vibe Coding（AI Coding）快速搭建自动化生图 pipeline，设计 prompt 模板体系与工作流节点。</div>
+            </div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 04</span>
+              <div class="process-step-title">测试迭代</div>
+              <div class="process-step-desc">多轮测试生图质量，持续优化 prompt 策略、风格控制参数，达到业务可用标准。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div style="position:relative;">
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 05</span>
+              <div class="process-step-title">全量上线</div>
+              <div class="process-step-desc">业务全量采用，1h/张的设计人力成本几乎清零，素材产能问题彻底解决。</div>
+            </div>
+            <div class="process-step-arrow">›</div>
+          </div>
+          <div>
+            <div class="process-step-box">
+              <span class="process-step-num">STEP 06</span>
+              <div class="process-step-title">平台化复用</div>
+              <div class="process-step-desc">将能力抽象为素材生产平台，运营通过自然语言生成多资源位、多场景素材脚本，跨业务低成本复用。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 链路对比（卡片结构图）-->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 链路对比 · 人工 vs AI 自动化</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px;">
+
+          <!-- 人工链路 -->
+          <div style="background:var(--surface);border:1px solid var(--border);padding:28px;">
+            <div style="font-family:var(--pixel);font-size:8px;color:var(--text-dim);letter-spacing:2px;margin-bottom:20px;padding-bottom:12px;border-bottom:1px solid var(--border);">人工链路</div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <div style="padding:14px 16px;border:1px solid var(--border);display:flex;align-items:center;gap:14px;">
+                <span style="font-family:var(--pixel);font-size:7px;color:var(--text-dim);min-width:22px;">01</span>
+                <span style="font-size:13px;color:var(--text-dim);">接需求 · 确认规格</span>
+              </div>
+              <div style="text-align:center;font-family:var(--pixel);font-size:8px;color:var(--border);padding:2px 0;">↓</div>
+              <div style="padding:14px 16px;border:1px solid var(--border);display:flex;align-items:center;gap:14px;">
+                <span style="font-family:var(--pixel);font-size:7px;color:var(--text-dim);min-width:22px;">02</span>
+                <span style="font-size:13px;color:var(--text-dim);">PS 手工制作 · ≈ 45min</span>
+              </div>
+              <div style="text-align:center;font-family:var(--pixel);font-size:8px;color:var(--border);padding:2px 0;">↓</div>
+              <div style="padding:14px 16px;border:1px solid var(--border);display:flex;align-items:center;gap:14px;">
+                <span style="font-family:var(--pixel);font-size:7px;color:var(--text-dim);min-width:22px;">03</span>
+                <span style="font-size:13px;color:var(--text-dim);">审核修改 · ≈ 15min</span>
+              </div>
+              <div style="text-align:center;font-family:var(--pixel);font-size:8px;color:var(--border);padding:2px 0;">↓</div>
+              <div style="padding:14px 16px;border:1px solid var(--border);display:flex;align-items:center;gap:14px;">
+                <span style="font-family:var(--pixel);font-size:7px;color:var(--text-dim);min-width:22px;">04</span>
+                <span style="font-size:13px;color:var(--text-dim);">导出上传 · 完成</span>
+              </div>
+            </div>
+            <div style="margin-top:20px;padding:14px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);text-align:center;">
+              <span style="font-family:var(--pixel);font-size:11px;color:var(--text-dim);">≈ 1 小时 / 张</span>
+            </div>
+          </div>
+
+          <!-- AI 自动化 -->
+          <div style="background:rgba(122,240,176,0.03);border:1px solid rgba(122,240,176,0.2);padding:28px;">
+            <div style="font-family:var(--pixel);font-size:8px;color:var(--green);letter-spacing:2px;margin-bottom:20px;padding-bottom:12px;border-bottom:1px solid rgba(122,240,176,0.2);">AI 自动化</div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <div style="padding:14px 16px;border:1px solid rgba(122,240,176,0.15);background:rgba(122,240,176,0.04);display:flex;align-items:center;gap:14px;">
+                <span style="font-family:var(--pixel);font-size:7px;color:var(--green);min-width:22px;">01</span>
+                <span style="font-size:13px;color:rgba(122,240,176,0.85);">自然语言输入场景需求</span>
+              </div>
+              <div style="text-align:center;font-family:var(--pixel);font-size:8px;color:rgba(122,240,176,0.4);padding:2px 0;">↓</div>
+              <div style="padding:14px 16px;border:1px solid rgba(122,240,176,0.15);background:rgba(122,240,176,0.04);display:flex;align-items:center;gap:14px;">
+                <span style="font-family:var(--pixel);font-size:7px;color:var(--green);min-width:22px;">02</span>
+                <span style="font-size:13px;color:rgba(122,240,176,0.85);">AI Pipeline 自动生图 · 10s</span>
+              </div>
+              <div style="text-align:center;font-family:var(--pixel);font-size:8px;color:rgba(122,240,176,0.4);padding:2px 0;">↓</div>
+              <div style="padding:14px 16px;border:1px solid rgba(122,240,176,0.15);background:rgba(122,240,176,0.04);display:flex;align-items:center;gap:14px;">
+                <span style="font-family:var(--pixel);font-size:7px;color:var(--green);min-width:22px;">03</span>
+                <span style="font-size:13px;color:rgba(122,240,176,0.85);">✓ 直接输出可用素材</span>
+              </div>
+            </div>
+            <div style="margin-top:20px;padding:14px;background:rgba(122,240,176,0.06);border:1px solid rgba(122,240,176,0.25);text-align:center;">
+              <span style="font-family:var(--pixel);font-size:11px;color:var(--green);">≈ 10 秒 / 张</span>
+            </div>
+          </div>
+
+        </div>
+        <!-- 效率对比汇总 -->
+        <div style="margin-top:2px;padding:16px 32px;background:var(--surface);border:1px solid var(--border);display:flex;justify-content:center;align-items:center;gap:52px;">
+          <div style="text-align:center;">
+            <div style="font-family:var(--pixel);font-size:7px;color:var(--text-dim);margin-bottom:6px;letter-spacing:1px;">旧流程</div>
+            <div style="font-family:var(--pixel);font-size:22px;color:var(--text-dim);">1h</div>
+          </div>
+          <div style="font-family:var(--pixel);font-size:20px;color:var(--amber);">→</div>
+          <div style="text-align:center;">
+            <div style="font-family:var(--pixel);font-size:7px;color:var(--green);margin-bottom:6px;letter-spacing:1px;">AI 流程</div>
+            <div style="font-family:var(--pixel);font-size:22px;color:var(--green);">10s</div>
+          </div>
+          <div style="font-family:var(--pixel);font-size:20px;color:var(--amber);">=</div>
+          <div style="text-align:center;">
+            <div style="font-family:var(--pixel);font-size:7px;color:var(--amber);margin-bottom:6px;letter-spacing:1px;">效率提升</div>
+            <div style="font-family:var(--pixel);font-size:22px;color:var(--amber);">360×</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 生图效果展示（前移）-->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 生图效果展示</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;">
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">原有生图工具效果</div>
+            <div style="border:1px solid var(--border);overflow:hidden;"><img src="imgskill-01-original.png" style="width:100%;display:block;" alt="原有生图工具效果"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(122,240,176,0.85);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(122,240,176,0.2);font-weight:500;">我搭建生图工具效果</div>
+            <div style="border:1px solid rgba(122,240,176,0.2);overflow:hidden;"><img src="imgskill-02-mine-a.png" style="width:100%;display:block;" alt="自建生图工具效果 A"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(122,240,176,0.85);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(122,240,176,0.2);font-weight:500;">我搭建生图工具效果</div>
+            <div style="border:1px solid rgba(122,240,176,0.2);overflow:hidden;"><img src="imgskill-03-mine-b.png" style="width:100%;display:block;" alt="自建生图工具效果 B"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:var(--amber);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(240,192,96,0.25);font-weight:500;">线上上线效果</div>
+            <div style="border:1px solid rgba(240,192,96,0.2);overflow:hidden;"><img src="imgskill-04-online.jpg" style="width:100%;display:block;" alt="线上上线效果"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 成果 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 项目成果</div>
+        <div class="result-highlight">
+          <div class="result-box"><span class="result-val amber">360×</span><div class="result-desc">生产速度提升<br>1h → 10s</div></div>
+          <div class="result-box"><span class="result-val green">全量</span><div class="result-desc">上线后业务<br>全量采用</div></div>
+          <div class="result-box"><span class="result-val blue">平台化</span><div class="result-desc">抽象为素材平台<br>自然语言驱动</div></div>
+        </div>
+        <div style="margin-top:2px;">
+          <div class="progress-item blue">
+            <div class="progress-header"><span class="progress-name">生产时间压缩</span><span class="progress-val">1h → 10s（节省 99.7%）</span></div>
+            <div class="progress-bar"><div class="progress-fill" data-width="99"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 核心洞察 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 核心洞察</div>
+        <div class="insight-list">
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">AI 生图的核心不是「会用工具」，而是设计 prompt 体系——同一个模型，有没有结构化的 prompt 模板，输出质量天差地别。<small>花了 60% 的时间在 prompt 工程上，而不是工具选型</small></div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">Vibe Coding 让产品经理真正能「自己动手做」——不是画原型给研发看，而是直接 build 出来跑通链路，大幅缩短验证周期。</div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">平台化是这个项目价值的放大器——从一个 skill 变成运营可用的平台，让一次投入实现多业务复用，是 AI 工具落地的正确姿势。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ══ PROJECT 6 ══ 惠省 YoYo -->
+    <div class="project-block">
+      <div class="detail-hero">
+        <div class="detail-hero-tag">PROJECT 06 · 美团 · 平台用增部</div>
+        <h3 class="detail-hero-title">惠省 YoYo · AI 对话助手</h3>
+        <p class="detail-hero-desc">基于美团惠省 App 设计并落地的 AI 对话助手 YoYo，支持文字与语音双模态输入，通过悬浮入口与搜索框两种方式唤起，智能理解用户意图并精准推荐优惠套餐，大幅提升用户决策效率与转化率。</p>
+      </div>
+
+      <!-- 入口设计 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 入口设计 · 双路径唤起</div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:16px;max-width:480px;">
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">悬浮入口</div>
+            <div style="border:1px solid var(--border);overflow:hidden;border-radius:4px;"><img src="yoyo-01-float.png" style="width:100%;display:block;" alt="悬浮入口"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">搜索框入口</div>
+            <div style="border:1px solid var(--border);overflow:hidden;border-radius:4px;"><img src="yoyo-02-search.png" style="width:100%;display:block;" alt="搜索框入口"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 交互流程 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 交互流程 · 双模态输入</div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;">
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">文字输入</div>
+            <div style="border:1px solid var(--border);overflow:hidden;border-radius:4px;"><img src="yoyo-03-text.png" style="width:100%;display:block;" alt="文字输入"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">语音输入</div>
+            <div style="border:1px solid var(--border);overflow:hidden;border-radius:4px;"><img src="yoyo-04-voice.png" style="width:100%;display:block;" alt="语音输入"></div>
+          </div>
+          <div>
+            <div style="font-size:13px;color:rgba(255,255,255,0.75);margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border);font-weight:500;">交互 demo</div>
+            <div style="border:1px solid var(--border);overflow:hidden;border-radius:4px;"><img src="yoyo-05-demo.png" style="width:100%;display:block;" alt="交互 demo"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 核心设计亮点 -->
+      <div class="detail-section">
+        <div class="detail-section-label">✦ 核心设计亮点</div>
+        <div class="insight-list">
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">双路径入口设计——悬浮按钮覆盖全局，搜索框接管高意图用户，两种场景无缝衔接，唤起无感知。</div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">文字 + 语音双模态输入，满足不同场景下用户输入习惯，语音识别实时转写，交互自然流畅。</div>
+          </div>
+          <div class="insight-item">
+            <span class="insight-dot">▸</span>
+            <div class="insight-body">AI 精准意图理解 + 个性化套餐推荐，结合历史喜好与实时优惠数据，推荐命中率显著提升。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /proj-hidden-content -->
+
+  <!-- SKILLS -->
+  <section id="skills">
+    <div class="container">
+      <div class="section-tag">[ <span>04</span> · 技能星云 ]</div>
+      <div class="skills-grid">
+        <div class="skill-category blue">
+          <div class="skill-cat-label blue">AI · TECH</div>
+          <div class="skill-list">
+            <div class="skill-item"><div class="skill-dot"></div>擅长 Vibe Coding</div>
+            <div class="skill-item"><div class="skill-dot"></div>精通 Prompt Engineering</div>
+            <div class="skill-item"><div class="skill-dot"></div>AI Skill · Workflow 搭建</div>
+            <div class="skill-item"><div class="skill-dot"></div>Multi-agent 架构设计</div>
+          </div>
+        </div>
+        <div class="skill-category amber">
+          <div class="skill-cat-label amber">DESIGN · UX</div>
+          <div class="skill-list">
+            <div class="skill-item"><div class="skill-dot"></div>Figma · PS · CDr · SU</div>
+            <div class="skill-item"><div class="skill-dot"></div>UE/UX 交互设计</div>
+            <div class="skill-item"><div class="skill-dot"></div>高保真原型 · 动效交互</div>
+            <div class="skill-item"><div class="skill-dot"></div>流程图 · 原型图输出</div>
+          </div>
+        </div>
+        <div class="skill-category purple">
+          <div class="skill-cat-label purple">DATA · RESEARCH</div>
+          <div class="skill-list">
+            <div class="skill-item"><div class="skill-dot"></div>SQL 数据分析取数</div>
+            <div class="skill-item"><div class="skill-dot"></div>Python 数据处理</div>
+            <div class="skill-item"><div class="skill-dot"></div>Office VBA 脚本</div>
+            <div class="skill-item"><div class="skill-dot"></div>漏斗分析 · AB 测试</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTACT -->
+  <section id="contact">
+    <div class="container">
+      <div class="contact-title">REACH OUT · 一起做有趣的事</div>
+      <div class="contact-name">卜丝丝</div>
+      <div class="contact-links">
+        <a class="contact-link" href="tel:+8615311551487">
+          <span class="contact-link-label">PHONE</span>
+          153-1155-1487
+        </a>
+        <a class="contact-link" href="mailto:2314970166@qq.com">
+          <span class="contact-link-label">EMAIL</span>
+          2314970166@qq.com
+        </a>
+        <a class="contact-link" href="#">
+          <span class="contact-link-label">WECHAT</span>
+          ThreeGolddd3
+        </a>
+      </div>
+      <!-- CV 下载 -->
+      <div style="margin-top:48px;display:flex;justify-content:center;">
+        <a href="sisi-cv.pdf" download="卜丝丝-产品经理简历.pdf"
+           style="display:inline-flex;align-items:center;gap:12px;
+                  padding:16px 40px;border:1px solid rgba(255,255,255,0.3);
+                  color:var(--text);text-decoration:none;letter-spacing:2px;
+                  font-family:var(--pixel);font-size:9px;
+                  transition:all 0.3s;background:var(--surface);"
+           onmouseover="this.style.borderColor='var(--amber)';this.style.color='var(--amber)'"
+           onmouseout="this.style.borderColor='rgba(255,255,255,0.3)';this.style.color='var(--text)'">
+          ↓ &nbsp; DOWNLOAD CV
+        </a>
+      </div>
+      <div class="footer-note">✦ &nbsp; 银河漫游者 · 产品探索者 · AI 实践者 &nbsp; ✦</div>
+
+      <!-- 星球装饰：中间底部（完整星球 · 自转动画）-->
+      <div style="display:flex;justify-content:center;margin-top:72px;padding-bottom:80px;position:relative;">
+        <canvas id="contact-planet" width="300" height="300"
+                style="display:block;image-rendering:pixelated;"></canvas>
+      </div>
+    </div>
+  </section>
+
+</div><!-- /page-content -->
+
+<!-- ═══ PROJECT DETAIL OVERLAY — body 直接子元素，避免 page-content 合成层干扰 ═══ -->
+<div id="proj-detail">
+  <div id="proj-detail-header">
+    <button id="proj-back" onclick="closeProjDetail()">← 返回项目</button>
+    <div id="proj-detail-title"></div>
+  </div>
+  <div id="proj-detail-body">
+    <!-- content injected by JS -->
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════
+//  STARFIELD (full-screen canvas, always on)
+// ══════════════════════════════════════════
+const canvas = document.getElementById('starfield');
+const ctx = canvas.getContext('2d');
+let W, H, stars = [], shootingStars = [], mouse = { x: 0, y: 0 };
+let lastShoot = 0;
+
+function resize() {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+
+class Star {
+  constructor(init = false) {
+    this.x = Math.random() * (W || 1920);
+    this.y = init ? Math.random() * (H || 1080) : -(Math.random() * 10);
+    this.sz = Math.random() < 0.65 ? 1 : (Math.random() < 0.7 ? 2 : 3);
+    this.layer = Math.floor(Math.random() * 3);
+    this.spd = (this.layer + 1) * 0.012;
+    this.baseA = 0.2 + Math.random() * 0.7;
+    this.phase = Math.random() * Math.PI * 2;
+    this.twSpd = 0.004 + Math.random() * 0.012;
+    const r = Math.random();
+    this.col = r < 0.012 ? '#7eb8f7' : r < 0.022 ? '#f0c060' : r < 0.03 ? '#c8a8f8' : null;
+  }
+  update() {
+    this.phase += this.twSpd;
+    this.alpha = this.baseA * (0.5 + 0.5 * Math.sin(this.phase));
+    this.y += this.spd;
+    if (this.y > H + 4) { this.y = -2; this.x = Math.random() * W; }
+  }
+  draw() {
+    const px = (this.layer + 1) * 0.007;
+    const rx = Math.floor(this.x + (mouse.x - W / 2) * px);
+    const ry = Math.floor(this.y + (mouse.y - H / 2) * px);
+    ctx.globalAlpha = this.alpha;
+    ctx.fillStyle = this.col || '#fff';
+    ctx.fillRect(rx, ry, this.sz, this.sz);
+    if (this.sz >= 2 && this.alpha > 0.75) {
+      ctx.globalAlpha = this.alpha * 0.3;
+      ctx.fillRect(rx - 1, ry, 1, this.sz);
+      ctx.fillRect(rx + this.sz, ry, 1, this.sz);
+      ctx.fillRect(rx, ry - 1, this.sz, 1);
+      ctx.fillRect(rx, ry + this.sz, this.sz, 1);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+class ShootStar {
+  constructor() {
+    this.x = Math.random() * W; this.y = Math.random() * H * 0.4;
+    this.len = 70 + Math.random() * 90; this.spd = 7 + Math.random() * 6;
+    this.ang = Math.PI / 4 + (Math.random() - 0.5) * 0.35;
+    this.life = 1; this.decay = 0.022 + Math.random() * 0.018;
+    this.col = Math.random() < 0.25 ? '#7eb8f7' : '#fff';
+  }
+  update() { this.life -= this.decay; this.x += Math.cos(this.ang) * this.spd; this.y += Math.sin(this.ang) * this.spd; }
+  draw() {
+    if (this.life <= 0) return;
+    const g = ctx.createLinearGradient(this.x, this.y,
+      this.x - Math.cos(this.ang) * this.len, this.y - Math.sin(this.ang) * this.len);
+    g.addColorStop(0, `rgba(255,255,255,${this.life * 0.85})`);
+    g.addColorStop(1, 'transparent');
+    ctx.strokeStyle = g; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(this.x, this.y);
+    ctx.lineTo(this.x - Math.cos(this.ang) * this.len, this.y - Math.sin(this.ang) * this.len);
+    ctx.stroke();
+  }
+}
+
+function initStars() {
+  const n = Math.floor(W * H / 2800);
+  stars = Array.from({ length: n }, () => new Star(true));
+}
+
+function drawNebula() {
+  const g1 = ctx.createRadialGradient(W * 0.65, H * 0.3, 0, W * 0.65, H * 0.3, W * 0.55);
+  g1.addColorStop(0, 'rgba(80, 40, 140, 0.05)');
+  g1.addColorStop(1, 'transparent');
+  ctx.fillStyle = g1; ctx.fillRect(0, 0, W, H);
+
+  const g2 = ctx.createRadialGradient(W * 0.2, H * 0.65, 0, W * 0.2, H * 0.65, W * 0.4);
+  g2.addColorStop(0, 'rgba(30, 70, 130, 0.04)');
+  g2.addColorStop(1, 'transparent');
+  ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+
+  // Milky Way band
+  const g3 = ctx.createLinearGradient(W * 0.1, 0, W * 0.9, H);
+  g3.addColorStop(0, 'transparent');
+  g3.addColorStop(0.4, 'rgba(180, 180, 255, 0.015)');
+  g3.addColorStop(0.6, 'rgba(200, 180, 255, 0.02)');
+  g3.addColorStop(1, 'transparent');
+  ctx.fillStyle = g3; ctx.fillRect(0, 0, W, H);
+}
+
+function animate(t = 0) {
+  ctx.clearRect(0, 0, W, H);
+  drawNebula();
+  stars.forEach(s => { s.update(); s.draw(); });
+  if (t - lastShoot > 4500 + Math.random() * 7000) {
+    shootingStars.push(new ShootStar()); lastShoot = t;
+  }
+  shootingStars = shootingStars.filter(s => s.life > 0);
+  shootingStars.forEach(s => { s.update(); s.draw(); });
+  requestAnimationFrame(animate);
+}
+
+window.addEventListener('resize', () => { resize(); initStars(); });
+window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+resize(); initStars(); animate();
+
+// ══════════════════════════════════════════
+//  MINI GALAXY CANVAS (nav layout)
+// ══════════════════════════════════════════
+function initMiniGalaxy() {
+  const mc = document.getElementById('mini-galaxy-canvas');
+  if (!mc) return;
+  mc.width = 380; mc.height = 380;
+  const mctx = mc.getContext('2d');
+  const miniStars = Array.from({ length: 600 }, () => ({
+    x: Math.random() * 380, y: Math.random() * 380,
+    sz: Math.random() < 0.7 ? 1 : 2,
+    a: 0.1 + Math.random() * 0.8,
+    ph: Math.random() * Math.PI * 2,
+    spd: 0.003 + Math.random() * 0.01
+  }));
+  function drawMini() {
+    mctx.clearRect(0, 0, 380, 380);
+    const g = mctx.createRadialGradient(190, 280, 0, 190, 280, 220);
+    g.addColorStop(0, 'rgba(80,40,160,0.1)');
+    g.addColorStop(1, 'transparent');
+    mctx.fillStyle = g; mctx.fillRect(0, 0, 380, 380);
+    miniStars.forEach(s => {
+      s.ph += s.spd;
+      mctx.globalAlpha = s.a * (0.5 + 0.5 * Math.sin(s.ph));
+      mctx.fillStyle = '#fff';
+      mctx.fillRect(Math.floor(s.x), Math.floor(s.y), s.sz, s.sz);
+    });
+    mctx.globalAlpha = 1;
+    requestAnimationFrame(drawMini);
+  }
+  drawMini();
+}
+
+// ══════════════════════════════════════════
+//  INTRO ANIMATION SEQUENCE
+// ══════════════════════════════════════════
+const phases = {
+  intro: document.getElementById('intro'),
+  spaceshipPhase: document.getElementById('spaceship-phase'),
+  hudEls: document.querySelectorAll('.hud'),
+  navStrip: document.getElementById('sp-nav-strip'),
+  planetWrap: document.getElementById('planet-wrap'),
+  navLayout: document.getElementById('nav-layout'),
+  pageContent: document.getElementById('page-content'),
+  mainNav: document.querySelector('nav'),
+};
+
+let introComplete = false;
+
+async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ══════════════════════════════════════════
+//  PIXEL ART SCENE DRAWING SYSTEM
+// ══════════════════════════════════════════
+const PX = 4; // Pixel grid size (4px per "art pixel")
+
+// Seeded random – always same star positions
+function mkRng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+let STARS_CACHE = null;
+
+function getStars(W, H) {
+  if (STARS_CACHE) return STARS_CACHE;
+  const rng = mkRng(20251);
+  const stars = [];
+  for (let i = 0; i < 1000; i++) {
+    const x = Math.floor(rng() * W / PX) * PX;
+    const y = Math.floor(rng() * H / PX) * PX;
+    const b = rng();
+    // Diagonal nebula band bias
+    const nx = x / W - 0.5, ny = y / H - 0.5;
+    const band1 = Math.max(0, 0.42 - Math.abs(nx * 0.75 + ny) * 2.6);
+    const band2 = Math.max(0, 0.18 - Math.abs(nx * 1.1 - ny * 0.7) * 2.4);
+    const brightness = Math.min(1, b * 0.55 + band1 + band2 * 0.6);
+    stars.push({ x, y, b: brightness, big: b > 0.87 });
+  }
+  STARS_CACHE = stars;
+  return stars;
+}
+
+function drawStarPixels(ctx, stars, alpha = 1) {
+  stars.forEach(s => {
+    const v = Math.floor(Math.min(1, s.b) * 255);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    const sz = s.big ? PX * 2 : PX;
+    ctx.fillRect(s.x, s.y, sz, sz);
+    if (s.big && s.b > 0.8) {
+      ctx.fillStyle = `rgba(255,255,255,0.3)`;
+      ctx.fillRect(s.x - PX, s.y, PX, sz);
+      ctx.fillRect(s.x + sz, s.y, PX, sz);
+      ctx.fillRect(s.x, s.y - PX, sz, PX);
+      ctx.fillRect(s.x, s.y + sz, sz, PX);
+    }
+  });
+  ctx.globalAlpha = 1;
+}
+
+function drawNebulaPixels(ctx, W, H) {
+  const rng = mkRng(777);
+  for (let gx = 0; gx < W; gx += PX) {
+    for (let gy = 0; gy < H; gy += PX) {
+      const nx = gx / W - 0.5, ny = gy / H - 0.5;
+      const b1 = Math.max(0, 0.38 - Math.abs(nx * 0.75 + ny) * 2.5);
+      const b2 = Math.max(0, 0.16 - Math.abs(nx * 1.1 - ny * 0.8) * 2.3);
+      const total = b1 + b2;
+      if (total > 0.04 && rng() < total * 1.3) {
+        const v = Math.floor((total * 0.65 + rng() * 0.15) * 255);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(gx, gy, PX, PX);
+      }
+    }
+  }
+}
+
+function drawPixelPlanet(ctx, cx, cy, r) {
+  const R = Math.round(r / PX);
+  for (let dx = -R; dx <= R; dx++) {
+    for (let dy = -R; dy <= R; dy++) {
+      const fx = dx / R, fy = dy / R;
+      const dist = Math.sqrt(fx * fx + fy * fy);
+      if (dist > 1) continue;
+      const wx = Math.round((cx + dx * PX) / PX) * PX;
+      const wy = Math.round((cy + dy * PX) / PX) * PX;
+      // Lighting from upper-left
+      const light = Math.max(0, -fx * 0.28 - fy * 0.52 + 0.62);
+      const edge = Math.pow(1 - dist, 0.45);
+      let val = light * edge;
+      // Crater texture
+      const hash = Math.abs(dx * 17 + dy * 31) % 28;
+      if (hash < 3) val *= 0.55;
+      else if (hash < 5) val *= 1.25;
+      val = Math.max(0.03, Math.min(0.9, val));
+      const v = Math.floor(val * 255);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(wx, wy, PX, PX);
+    }
+  }
+}
+
+// ── Scene 1: Spaceship porthole (pixel art) ──
+function drawSceneSpaceship(canvas) {
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  initStarPositions(W, H);
+
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+
+  // Porthole window area
+  const pw = Math.floor(W * 0.64 / PX) * PX;
+  const ph = Math.floor(H * 0.66 / PX) * PX;
+  const pox = Math.floor((W - pw) / 2 / PX) * PX;
+  const poy = Math.floor((H - ph) / 2 / PX) * PX;
+
+  // Galaxy inside porthole (clipped)
+  ctx.save();
+  ctx.beginPath(); ctx.rect(pox, poy, pw, ph); ctx.clip();
+  drawNebulaPixels(ctx, W, H);
+  drawStarPixels(ctx, getStars(W, H));
+  // 星球由独立的 #planet-wrap 元素渲染（不在此处绘制）
+  ctx.restore();
+
+  // Spaceship frame overlay
+  const FT = PX * 6;
+  ctx.fillStyle = '#070707';
+  ctx.fillRect(0, 0, W, poy);
+  ctx.fillRect(0, poy + ph, W, H - poy - ph);
+  ctx.fillRect(0, poy, pox, ph);
+  ctx.fillRect(pox + pw, poy, W - pox - pw, ph);
+
+  // Frame border blocks
+  const drawFrameBar = (x, y, w, h, base, hi) => {
+    ctx.fillStyle = base; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = hi; ctx.fillRect(x, y, w, PX);
+  };
+  drawFrameBar(pox - FT, poy - FT, pw + FT * 2, FT, '#111', '#1d1d1d'); // top
+  drawFrameBar(pox - FT, poy + ph, pw + FT * 2, FT, '#111', '#171717'); // bottom
+  drawFrameBar(pox - FT, poy, FT, ph, '#111', '#191919'); // left
+  drawFrameBar(pox + pw, poy, FT, ph, '#111', '#171717'); // right
+
+  // Corner bolts (4 corners)
+  [[pox - FT + PX, poy - FT + PX], [pox + pw + PX * 2, poy - FT + PX],
+   [pox - FT + PX, poy + ph + PX * 2], [pox + pw + PX * 2, poy + ph + PX * 2]
+  ].forEach(([bx, by]) => {
+    ctx.fillStyle = '#141414'; ctx.fillRect(bx, by, PX * 3, PX * 3);
+    ctx.fillStyle = '#252525'; ctx.fillRect(bx + PX, by + PX, PX, PX);
+  });
+
+  // Side panel rivet lines
+  const drawRivets = (startX, count) => {
+    for (let i = 0; i < count; i++) {
+      const ry = poy + ph * (i + 0.5) / count;
+      ctx.fillStyle = '#131313'; ctx.fillRect(startX, ry - PX, PX * 3, PX * 2);
+      ctx.fillStyle = '#1e1e1e'; ctx.fillRect(startX + PX, ry - PX, PX, PX);
+    }
+  };
+  drawRivets(pox - FT - PX * 4, 6);
+  drawRivets(pox + pw + FT, 6);
+
+  // Inner porthole rim
+  ctx.fillStyle = '#0e0e0e';
+  ctx.fillRect(pox, poy, pw, PX);
+  ctx.fillRect(pox, poy + ph - PX, pw, PX);
+  ctx.fillRect(pox, poy, PX, ph);
+  ctx.fillRect(pox + pw - PX, poy, PX, ph);
+
+  // Bottom horizontal bar (Kimi-style)
+  ctx.fillStyle = '#121212';
+  ctx.fillRect(pox, poy + ph - PX * 4, pw, PX * 3);
+  ctx.fillStyle = '#0a0a0a';
+  ctx.fillRect(pox + PX * 6, poy + ph - PX * 3, pw - PX * 12, PX);
+}
+
+// ── Scene 2: Full galaxy, small planet center ──
+// ── Draw pixel art planet on planet-cvs ──
+function drawPlanetCanvas() {
+  const cvs = document.getElementById('planet-cvs');
+  drawPixelPlanet(cvs.getContext('2d'), 40, 40, 36);
+}
+
+// ── Create CSS star elements (appear gradually) ──
+function createCSSStars() {
+  const field = document.getElementById('stars-field');
+  if (!field || field.children.length > 0) return;
+  const rng = mkRng(20251);
+  const W = window.innerWidth, H = window.innerHeight;
+  const count = Math.floor(W * H / 3200);
+
+  for (let i = 0; i < count; i++) {
+    const x = rng() * 100;
+    const y = rng() * 100;
+    const b = rng();
+    // Nebula band bias
+    const nx = x / 100 - 0.5, ny = y / 100 - 0.5;
+    const band = Math.max(0, 0.38 - Math.abs(nx * 0.75 + ny) * 2.5);
+    const brightness = Math.min(0.95, b * 0.55 + band * 0.6);
+    const sz = brightness > 0.8 ? 2 : 1;
+
+    const el = document.createElement('div');
+    el.className = 'space-star';
+    el.dataset.b = brightness.toFixed(2);
+    el.style.cssText = `
+      left:${x}%;top:${y}%;
+      width:${sz * PX}px;height:${sz * PX}px;
+      background:rgba(255,255,255,${brightness});
+      transition-delay:${(rng() * 4).toFixed(2)}s;
+    `;
+    field.appendChild(el);
+  }
+}
+
+function showStars() {
+  document.querySelectorAll('.space-star').forEach(s => {
+    s.style.opacity = s.dataset.b;
+  });
+}
+
+// Initialize scenes
+function initSceneCanvases() {
+  const CW = Math.round(window.innerWidth);
+  const CH = Math.round(window.innerHeight);
+
+  const spC = document.getElementById('sp-canvas');
+  spC.width = CW; spC.height = CH;
+  drawSceneSpaceship(spC);
+
+  drawPlanetCanvas();
+  createCSSStars();
+}
+
+function initStarPositions(W, H) { getStars(W, H); }
+
+// ══════════════════════════════════════════
+//  WARP PIXEL EFFECT
+// ══════════════════════════════════════════
+const warpCanvas = document.getElementById('warp-canvas');
+const warpCtx = warpCanvas.getContext('2d');
+let warpRaf = null;
+let warpParticles = [];
+let warpSpawning = false;
+
+function resizeWarp() { warpCanvas.width = window.innerWidth; warpCanvas.height = window.innerHeight; }
+window.addEventListener('resize', resizeWarp);
+resizeWarp();
+
+class WarpPixel {
+  constructor() {
+    const angle = Math.random() * Math.PI * 2;
+    this.x = warpCanvas.width * 0.5 + (Math.random() - 0.5) * 50;
+    this.y = warpCanvas.height * 0.5 + (Math.random() - 0.5) * 35;
+    this.dx = Math.cos(angle);
+    this.dy = Math.sin(angle);
+    this.spd = 1.5 + Math.random() * 3;
+    this.acc = 1.06 + Math.random() * 0.04;
+    this.sz = Math.random() < 0.3 ? 2 : 1;
+    this.alpha = 0.5 + Math.random() * 0.5;
+    this.alive = true;
+  }
+  update() {
+    this.spd *= this.acc;
+    this.x += this.dx * this.spd;
+    this.y += this.dy * this.spd;
+    this.alpha -= 0.011;
+    if (this.alpha <= 0 || this.x < -5 || this.x > warpCanvas.width + 5 ||
+        this.y < -5 || this.y > warpCanvas.height + 5) this.alive = false;
+  }
+  draw() {
+    const a = Math.max(0, this.alpha);
+    const tl = Math.min(this.spd * 2.2, 22);
+    warpCtx.strokeStyle = `rgba(255,255,255,${a * 0.65})`;
+    warpCtx.lineWidth = this.sz;
+    warpCtx.beginPath();
+    warpCtx.moveTo(Math.floor(this.x), Math.floor(this.y));
+    warpCtx.lineTo(Math.floor(this.x - this.dx * tl), Math.floor(this.y - this.dy * tl));
+    warpCtx.stroke();
+    warpCtx.fillStyle = `rgba(255,255,255,${Math.min(1, a * 1.5)})`;
+    warpCtx.fillRect(Math.floor(this.x), Math.floor(this.y), this.sz, this.sz);
+  }
+}
+
+function animateWarp() {
+  warpCtx.clearRect(0, 0, warpCanvas.width, warpCanvas.height);
+  if (warpSpawning) for (let i = 0; i < 16; i++) warpParticles.push(new WarpPixel());
+  warpParticles = warpParticles.filter(p => p.alive);
+  warpParticles.forEach(p => { p.update(); p.draw(); });
+  if (warpParticles.length > 0 || warpSpawning) {
+    warpRaf = requestAnimationFrame(animateWarp);
+  } else {
+    warpCanvas.style.opacity = '0';
+    warpRaf = null;
+  }
+}
+
+function startWarp() {
+  warpCanvas.style.opacity = '1';
+  warpSpawning = true;
+  for (let i = 0; i < 280; i++) warpParticles.push(new WarpPixel());
+  if (!warpRaf) animateWarp();
+}
+
+function stopWarpSpawn() { warpSpawning = false; }
+
+// ══════════════════════════════════════════
+//  INTRO SEQUENCE（滚轮触发）
+// ══════════════════════════════════════════
+// introState:
+//   0 = 太空舱静止
+//   1 = 太空舱消退中 / 星球呼吸
+//   2 = 像素卡片居中（等第二次滚动）
+//   3 = 卡片去左上角 / portfolio 展开
+let introState = 0;
+let introScrollLocked = false;
+
+async function runIntro() {
+  await sleep(600);
+  phases.hudEls.forEach(h => h.classList.add('visible'));
+  phases.navStrip.classList.add('visible');
+  // scroll-hint 有 CSS blink 动画
+}
+
+let _autoAdvanceTimer = null;
+
+// ── 第一次触发：太空舱消退 → 星球呼吸 → 个人介绍出现 → 3秒后自动进入 portfolio ──
+async function phase1Scroll() {
+  const hint = document.getElementById('click-hint');
+  if (hint) hint.classList.add('hidden');
+
+  phases.spaceshipPhase.classList.add('fading');
+
+  await sleep(800);
+  document.querySelectorAll('.glow-ring').forEach(r => r.classList.add('active'));
+
+  await sleep(1500);
+
+  phases.planetWrap.classList.add('to-corner');
+  showStars();
+
+  await sleep(800);
+
+  phases.navLayout.classList.add('visible');
+  const pnw = document.getElementById('pixel-nav-wrap');
+  await sleep(150);
+  pnw.classList.add('show');
+
+  await sleep(300);
+  document.getElementById('nav-scroll-hint').classList.add('visible');
+
+  introState = 2;
+  introScrollLocked = false;
+
+  // 3秒后自动进入 portfolio（滚动或点击可提前触发）
+  _autoAdvanceTimer = setTimeout(() => {
+    if (introState === 2 && !introScrollLocked) {
+      introState = 3; introScrollLocked = true; phase2Scroll();
+    }
+  }, 3000);
+}
+
+// ── 第二次滚动：卡片移到左上角 → portfolio 展开 ──
+async function phase2Scroll() {
+  document.getElementById('nav-scroll-hint').style.opacity = '0';
+
+  // 卡片平移到左上角并缩小
+  const pnw = document.getElementById('pixel-nav-wrap');
+  pnw.classList.add('corner');
+
+  await sleep(1300);
+
+  // 展开 portfolio
+  phases.navLayout.classList.remove('visible'); // ← 移除全屏拦截层，否则 pointer-events:auto 会吃掉所有点击
+  phases.intro.classList.add('hidden');
+  phases.intro.style.opacity = '';
+  phases.intro.style.transition = '';
+  phases.pageContent.classList.add('visible');
+  phases.mainNav.classList.add('visible');      // ← 显示左上角 nav
+  document.body.style.overflow = 'auto';
+  introComplete = true;
+  initNavScrollSpy();                            // ← 启动 scroll-spy
+
+  document.removeEventListener('wheel', handleIntroWheel);
+  // 注册：在 portfolio 顶部向上滚时可回到 intro
+  window.addEventListener('wheel', portfolioUpScroll, { passive: true });
+
+  // HOME 按钮点击 → 返回开场动画（防止重复绑定）
+  const homeLink = document.querySelector('.nav-links a[data-nav="home"]');
+  if (homeLink && !homeLink._homeBound) {
+    homeLink._homeBound = true;
+    homeLink.addEventListener('click', e => {
+      e.preventDefault();
+      if (introScrollLocked) return;
+      window.scrollTo(0, 0);
+      reverseFromPortfolio();
+    });
+  }
+
+  // ★ 关键：解锁，让后续上滑 / HOME 点击可以触发 reverseFromPortfolio
+  introScrollLocked = false;
+}
+
+// ── 顶部导航点击（进入 portfolio 后滚动到对应 section）──
+function bindNavClicks() {
+  document.querySelectorAll('.intro-nav-item').forEach(el => {
+    el.addEventListener('click', () => {
+      if (introState < 3) return;
+      const href = el.dataset.href;
+      if (href) {
+        const target = document.querySelector(href);
+        if (target) target.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+  });
+}
+bindNavClicks();
+
+function _clearAutoAdvance() {
+  if (_autoAdvanceTimer) { clearTimeout(_autoAdvanceTimer); _autoAdvanceTimer = null; }
+}
+
+// ── 滚轮推进 ──
+function handleIntroWheel(e) {
+  if (introScrollLocked) return;
+  const down = e.deltaY > 0;
+  const up   = e.deltaY < 0;
+
+  if (down && introState === 0) {
+    introState = 1; introScrollLocked = true; phase1Scroll();
+  } else if (down && introState === 2) {
+    _clearAutoAdvance();
+    introState = 3; introScrollLocked = true; phase2Scroll();
+  } else if (up && introState === 2) {
+    _clearAutoAdvance();
+    introScrollLocked = true; reverseToSpaceship();
+  }
+}
+document.addEventListener('wheel', handleIntroWheel, { passive: true });
+
+// ── 点击 intro 区域也能推进（滚轮失效时的备用方式）──
+document.getElementById('intro').addEventListener('click', () => {
+  if (introScrollLocked) return;
+  if (introState === 0) {
+    introState = 1; introScrollLocked = true; phase1Scroll();
+  } else if (introState === 2) {
+    _clearAutoAdvance();
+    introState = 3; introScrollLocked = true; phase2Scroll();
+  }
+});
+
+// ── 逆向：从 portfolio 回到导航卡片居中状态 ──
+async function reverseFromPortfolio() {
+  if (introScrollLocked) return;
+  introScrollLocked = true;
+
+  // 隐藏 portfolio，重新显示 intro overlay
+  phases.pageContent.classList.remove('visible');
+  phases.mainNav.classList.remove('visible');    // ← 隐藏左上角 nav
+  document.body.style.overflow = 'hidden';
+  window.scrollTo(0, 0);
+  phases.intro.style.opacity = '0';
+  phases.intro.classList.remove('hidden');
+  await sleep(10);
+  phases.intro.style.transition = 'opacity 0.6s ease';
+  phases.intro.style.opacity = '1';
+
+  // 卡片从左上角回到中间，恢复 nav-layout 可见
+  phases.navLayout.classList.add('visible');
+  document.getElementById('pixel-nav-wrap').classList.remove('corner');
+  document.getElementById('nav-scroll-hint').style.opacity = '1';
+  document.getElementById('nav-scroll-hint').classList.add('visible');
+
+  introComplete = false;
+  introState = 2;
+
+  // 重新绑定滚轮
+  document.addEventListener('wheel', handleIntroWheel, { passive: true });
+  window.removeEventListener('wheel', portfolioUpScroll);
+
+  await sleep(1400); // 等卡片动画完成
+  introScrollLocked = false;
+}
+
+// ── 逆向：从导航卡片居中回到太空舱 ──
+async function reverseToSpaceship() {
+  // 隐藏卡片 + 星云提示
+  document.getElementById('pixel-nav-wrap').classList.remove('show');
+  phases.navLayout.classList.remove('visible');
+
+  // 星球从右下角回中心
+  phases.planetWrap.classList.remove('to-corner');
+
+  // 星星淡出
+  document.querySelectorAll('.space-star').forEach(s => s.style.opacity = '0');
+
+  await sleep(600);
+  // 呼吸光晕消失
+  document.querySelectorAll('.glow-ring').forEach(r => r.classList.remove('active'));
+
+  await sleep(800);
+  // 太空舱重新出现
+  phases.spaceshipPhase.classList.remove('fading');
+  const hint = document.getElementById('click-hint');
+  if (hint) hint.classList.remove('hidden');
+
+  await sleep(1000);
+  introState = 0;
+  introScrollLocked = false;
+}
+
+// ── Portfolio 顶部向上滚：回到导航卡片 ──
+function portfolioUpScroll(e) {
+  if (e.deltaY >= 0) return;
+  if (window.scrollY > 8) return; // 只有在顶部才触发
+  reverseFromPortfolio();
+}
+
+// Lock scroll during intro
+document.body.style.overflow = 'hidden';
+initSceneCanvases();
+runIntro();
+
+// ══════════════════════════════════════════
+//  PROJECT CARD CAROUSEL
+// ══════════════════════════════════════════
+
+// ── 项目数据 ──
+const PROJS = [
+  {
+    id: 'fxzx',
+    num: '01',
+    company: '美团 · 平台用增部',
+    tag: '分销 · 流量分发 · C端',
+    name: '分销中心改版',
+    desc: '千万级产品分销中心页重构，三期迭代路径并落地。',
+    badge: '+5.6pp',
+    tags: ['C端', '流量分发'],
+    icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="white" opacity="0.9">
+      <rect x="0" y="0" width="24" height="3"/>
+      <rect x="0" y="5" width="7" height="7"/>
+      <rect x="9" y="5" width="6" height="7"/>
+      <rect x="17" y="5" width="7" height="7"/>
+      <rect x="0" y="14" width="7" height="2"/><rect x="0" y="18" width="7" height="2"/>
+      <rect x="9" y="14" width="6" height="2"/><rect x="9" y="18" width="6" height="2"/>
+      <rect x="17" y="14" width="7" height="2"/><rect x="17" y="18" width="7" height="2"/>
+    </svg>`
+  },
+  {
+    id: 'hack',
+    num: '02',
+    company: '美团 · Hackathon 决赛',
+    tag: 'AI · BC联动 · 决策效率',
+    name: 'AI 套餐搭配',
+    desc: '个性化套餐，决策时间 30min → 3min，BC联动博弈。',
+    badge: '入围决赛',
+    tags: ['AI', '决赛'],
+    icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="white" opacity="0.9">
+      <rect x="7" y="7" width="10" height="10" fill="none" stroke="white" stroke-width="1.5"/>
+      <rect x="9" y="9" width="6" height="6"/>
+      <rect x="2" y="10" width="3" height="1.5"/><rect x="2" y="12.5" width="3" height="1.5"/>
+      <rect x="19" y="10" width="3" height="1.5"/><rect x="19" y="12.5" width="3" height="1.5"/>
+      <rect x="10" y="2" width="1.5" height="3"/><rect x="12.5" y="2" width="1.5" height="3"/>
+      <rect x="10" y="19" width="1.5" height="3"/><rect x="12.5" y="19" width="1.5" height="3"/>
+      <rect x="11" y="11" width="2" height="2" fill="#fff"/>
+    </svg>`
+  },
+  {
+    id: 'baidu',
+    num: '03',
+    company: '百度 · AI创新产品部',
+    tag: 'AI多模态 · 搜索',
+    name: 'AI 打电话 v2.0',
+    desc: 'AI助手打电话迭代，开口率从 0.4% → 5.1%，人均轮次+22%。',
+    badge: '+4.7PP',
+    tags: ['实习', 'AI多模态', '搜索'],
+    icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="white" opacity="0.9">
+      <rect x="8" y="2" width="8" height="14" rx="1" fill="none" stroke="white" stroke-width="1.5"/>
+      <rect x="10" y="4" width="4" height="2"/>
+      <rect x="11" y="14" width="2" height="1.5"/>
+      <rect x="9" y="17" width="6" height="1.5"/>
+      <rect x="2" y="9" width="2" height="1.5"/>
+      <rect x="4" y="8" width="1" height="1"/><rect x="4" y="10.5" width="1" height="1"/>
+      <rect x="20" y="9" width="2" height="1.5"/>
+      <rect x="19" y="8" width="1" height="1"/><rect x="19" y="10.5" width="1" height="1"/>
+      <rect x="0" y="9" width="1" height="1.5"/>
+      <rect x="23" y="9" width="1" height="1.5"/>
+    </svg>`
+  },
+  {
+    id: 'aydoc',
+    num: '04',
+    company: '百川智能 · AI医疗',
+    tag: 'AI医疗 · 大模型',
+    name: '妙答 AI 医生',
+    desc: 'AI医生小程序上线，月好评率 89%，上海AI大会展示。',
+    badge: '89%好评',
+    tags: ['实习', 'AI医疗', '大模型'],
+    icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="white" opacity="0.9">
+      <rect x="11" y="3" width="2" height="18"/>
+      <rect x="3" y="11" width="18" height="2"/>
+      <rect x="7" y="7" width="3" height="3" fill="none" stroke="white" stroke-width="1"/>
+      <rect x="14" y="7" width="3" height="3" fill="none" stroke="white" stroke-width="1"/>
+      <rect x="7" y="14" width="3" height="3" fill="none" stroke="white" stroke-width="1"/>
+      <rect x="14" y="14" width="3" height="3" fill="none" stroke="white" stroke-width="1"/>
+    </svg>`
+  },
+  {
+    id: 'imgskill',
+    num: '05',
+    company: '美团 · 平台用增部',
+    tag: 'AI Coding · 素材生产 · 降本增效',
+    name: '生图 Skill',
+    desc: '素材生产 1h人力 → AI 自动化 10s，全量上线并抽象为平台。',
+    badge: '360×提速',
+    tags: ['AI Coding', '素材平台'],
+    icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="white" opacity="0.9">
+      <rect x="2" y="3" width="20" height="15" fill="none" stroke="white" stroke-width="1.5"/>
+      <rect x="2" y="18" width="20" height="3"/>
+      <rect x="5" y="6" width="4" height="4"/>
+      <rect x="11" y="6" width="8" height="1.5"/>
+      <rect x="11" y="9" width="5" height="1.5"/>
+      <rect x="5" y="12" width="14" height="1"/>
+      <rect x="5" y="14" width="10" height="1"/>
+      <rect x="18" y="1" width="2" height="2"/>
+      <rect x="21" y="3" width="2" height="2"/>
+      <rect x="20" y="0" width="1" height="1"/>
+    </svg>`
+  },
+  {
+    id: 'yoyo',
+    num: '06',
+    company: '美团 · 平台用增部',
+    tag: 'AI · 双模态 · 对话交互',
+    name: '惠省 YoYo',
+    desc: 'AI 对话助手，文字/语音双模态，悬浮+搜索双入口，智能套餐推荐。',
+    badge: '双模态',
+    tags: ['AI', '小程序'],
+    icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="white" opacity="0.9">
+      <rect x="3" y="3" width="18" height="14" rx="2" fill="none" stroke="white" stroke-width="1.5"/>
+      <rect x="7" y="7" width="10" height="1.5"/>
+      <rect x="7" y="10" width="7" height="1.5"/>
+      <rect x="8" y="17" width="3" height="4"/>
+      <rect x="13" y="17" width="3" height="4"/>
+      <rect x="6" y="21" width="12" height="1.5"/>
+    </svg>`
+  }
+]
+
+let currentProj = 0;
+
+// ── 生成卡片 ──
+// ── 卡片位置配置（JS 直接驱动，不依赖 CSS 属性选择器）──
+const CARD_POS = {
+   '0': { x:   0, rot:   0, scale: 1.00, z: 10, op: 1,    pe: 'auto' },
+   '1': { x: 258, rot:  10, scale: 0.88, z:  8, op: 0.90, pe: 'auto' },
+  '-1': { x:-258, rot: -10, scale: 0.88, z:  8, op: 0.90, pe: 'auto' },
+   '2': { x: 452, rot:  19, scale: 0.76, z:  6, op: 0.72, pe: 'auto' },
+  '-2': { x:-452, rot: -19, scale: 0.76, z:  6, op: 0.72, pe: 'auto' },
+   '3': { x: 610, rot:  26, scale: 0.64, z:  4, op: 0.35, pe: 'none' },
+  '-3': { x:-610, rot: -26, scale: 0.64, z:  4, op: 0.35, pe: 'none' },
+};
+const CARD_POS_FAR = { x: 760, rot: 32, scale: 0.5, z: 1, op: 0, pe: 'none' };
+
+function getCardPos(off) {
+  return CARD_POS[String(off)] || (off > 0 ? CARD_POS_FAR : { ...CARD_POS_FAR, x: -760 });
+}
+
+// ── 更新所有卡片位置（纯 JS style，有 CSS transition 动画）──
+function updateDeck() {
+  const n = PROJS.length;
+  document.querySelectorAll('.pcard').forEach((card, i) => {
+    let off = (i - currentProj + n) % n;
+    if (off > n / 2) off -= n;
+    const pos = getCardPos(off);
+    card.style.transform = `translateX(${pos.x}px) rotate(${pos.rot}deg) scale(${pos.scale})`;
+    card.style.zIndex    = pos.z;
+    card.style.opacity   = pos.op;
+    card.style.pointerEvents = pos.pe;
+  });
+  const p = PROJS[currentProj];
+  document.getElementById('proj-info-tag').textContent  = p.tag;
+  document.getElementById('proj-info-name').textContent = p.name;
+}
+
+function moveCard(dir) {
+  currentProj = (currentProj + dir + PROJS.length) % PROJS.length;
+  updateDeck();
+}
+
+// ── 卡片点击（全局函数，供 onclick 属性直接调用）──
+var _cardDragBlocked = false;
+function handleCardClick(idx) {
+  if (_cardDragBlocked) { _cardDragBlocked = false; return; }
+  const n = PROJS.length;
+  let off = (idx - currentProj + n) % n;
+  if (off > n / 2) off -= n;
+  if (off === 0) openProjDetail(idx);
+  else moveCard(Math.sign(off));
+}
+
+// ── 生成卡片 ──
+function buildDeck() {
+  const deck = document.getElementById('proj-deck');
+  if (!deck) return;
+  deck.innerHTML = '';
+
+  PROJS.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'pcard';
+    card.dataset.idx = i;
+    // onclick 直接绑在元素上，最可靠，不依赖事件冒泡
+    card.setAttribute('onclick', `handleCardClick(${i})`);
+    card.innerHTML = `
+      <div class="pcard-hd">
+        <span class="pcard-num">${p.num}</span>
+        <span>${p.company.split('·')[0].trim()}</span>
+      </div>
+      <div class="pcard-icon-wrap">${p.icon}</div>
+      <div class="pcard-body">
+        <div style="font-family:var(--pixel);font-size:6px;color:rgba(240,192,96,0.75);letter-spacing:1px;margin-bottom:8px;line-height:1.5;">${p.company}</div>
+        <div class="pcard-title">${p.name}</div>
+        <p class="pcard-desc">${p.desc}</p>
+        <div class="pcard-foot">
+          <div class="pcard-tags">${p.tags.map(t => '<span' + (t==='实习'?' class="intern"':'') + '>' + t + '</span>').join('')}</div>
+          <div class="pcard-badge">${p.badge}</div>
+        </div>
+      </div>`;
+    deck.appendChild(card);
+  });
+
+  // 初始化位置（无动画）
+  document.querySelectorAll('.pcard').forEach(c => { c.style.transition = 'none'; });
+  updateDeck();
+  requestAnimationFrame(() => {
+    document.querySelectorAll('.pcard').forEach(c => {
+      c.style.transition = 'transform 0.65s cubic-bezier(0.4,0,0.2,1), opacity 0.65s ease';
+    });
+  });
+
+  // ── 鼠标拖动换牌 ──
+  let _mx0 = 0, _dragged = false;
+  deck.addEventListener('mousedown', e => { _mx0 = e.clientX; _dragged = false; });
+  deck.addEventListener('mousemove', e => { if (e.buttons && Math.abs(e.clientX - _mx0) > 30) _dragged = true; });
+  deck.addEventListener('mouseup', e => {
+    const dx = e.clientX - _mx0;
+    if (_dragged && Math.abs(dx) > 50) {
+      _cardDragBlocked = true; // 屏蔽随后触发的 onclick
+      moveCard(dx > 0 ? -1 : 1);
+    }
+    _dragged = false;
+  });
+
+  // ── 触摸换牌 ──
+  let _tx0 = 0;
+  deck.addEventListener('touchstart', e => { _tx0 = e.touches[0].clientX; }, { passive: true });
+  deck.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - _tx0;
+    if (Math.abs(dx) > 50) moveCard(dx > 0 ? -1 : 1);
+  });
+}
+
+// ── 键盘导航 ──
+document.addEventListener('keydown', e => {
+  if (document.getElementById('proj-detail').classList.contains('open')) return;
+  if (e.key === 'ArrowLeft')  moveCard(-1);
+  if (e.key === 'ArrowRight') moveCard(1);
+});
+
+// ── 详情弹出 ──
+function openProjDetail(idx) {
+  const p = PROJS[idx];
+  const detail = document.getElementById('proj-detail');
+  document.getElementById('proj-detail-title').textContent = p.name + ' · ' + p.company;
+
+  // 从隐藏区提取对应 project-block
+  const hiddenBlocks = document.querySelectorAll('#proj-hidden-content .project-block');
+  const block = hiddenBlocks[idx];
+  const body = document.getElementById('proj-detail-body');
+  body.innerHTML = block ? block.outerHTML : `<p style="color:var(--text-dim);padding:40px;">详情内容准备中...</p>`;
+
+  // 重新初始化 counter + progress bar
+  body.querySelectorAll('.counter').forEach(el => {
+    const target = parseFloat(el.dataset.target);
+    const suffix = el.dataset.suffix || '';
+    const isFloat = String(target).includes('.');
+    let start = null;
+    const dur = 1600;
+    function step(ts) {
+      if (!start) start = ts;
+      const p2 = Math.min((ts - start) / dur, 1);
+      const v = target * (1 - Math.pow(1 - p2, 3));
+      el.textContent = (isFloat ? v.toFixed(1) : Math.floor(v)) + suffix;
+      if (p2 < 1) requestAnimationFrame(step);
+      else el.textContent = (isFloat ? target.toFixed(1) : target) + suffix;
+    }
+    requestAnimationFrame(step);
+  });
+  body.querySelectorAll('.progress-fill').forEach(el => {
+    el.style.width = '0%';
+    setTimeout(() => { el.style.width = el.dataset.width + '%'; }, 200);
+  });
+
+  // Re-init BA slider if present
+  initBASlider(body);
+
+  detail.classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeProjDetail() {
+  document.getElementById('proj-detail').classList.remove('open');
+  document.body.style.overflow = 'auto';
+}
+
+// BA slider：左滑看 AFTER · 右滑看 BEFORE · 自动演示 · 亮灯标签
+function initBASlider(container) {
+  container.querySelectorAll('.ba-wrap').forEach(slider => {
+    const line      = slider.querySelector('.ba-line');
+    const knob      = slider.querySelector('.ba-knob');
+    const afterPane = slider.querySelector('.after-pane, .ba-after-panel');
+    if (!line || !knob || !afterPane) return;
+
+    // 找到所属 ba-group 的亮灯标签（wireframe 滑块没有 ba-group，直接跳过）
+    const group      = slider.closest('.ba-group');
+    const beforeLbl  = group?.querySelector('.before-label');
+    const afterLbl   = group?.querySelector('.after-label');
+
+    let pct = 100; // 100% = 分隔线在最右边 = BEFORE 完全展示
+    let raf = null, animating = false, isDragging = false;
+
+    function apply(p) {
+      pct = Math.max(0, Math.min(100, p));
+      line.style.left  = pct + '%';
+      knob.style.left  = pct + '%';
+      // 从左边裁剪 after overlay：pct=100→全裁(BEFORE)，pct=0→不裁(AFTER)
+      afterPane.style.clipPath = `inset(0 0 0 ${pct}%)`;
+
+      // 亮灯：pct>90 亮 BEFORE，pct<10 亮 AFTER，中间两个都暗
+      if (beforeLbl) beforeLbl.classList.toggle('lit', pct > 90);
+      if (afterLbl)  afterLbl.classList.toggle('lit',  pct < 10);
+    }
+
+    // 初始：BEFORE 完全展示（分隔线在最右）
+    apply(100);
+
+    // 自动向左划（100→15），ease-out cubic，3.5s，揭示 AFTER
+    function startAuto() {
+      if (raf) cancelAnimationFrame(raf);
+      animating = true;
+      const from = pct, to = 15, dur = 3500;
+      let t0 = null;
+      function step(ts) {
+        if (!animating) return;
+        if (!t0) t0 = ts;
+        const t = Math.min((ts - t0) / dur, 1);
+        apply(from + (1 - Math.pow(1 - t, 3)) * (to - from));
+        if (t < 1) raf = requestAnimationFrame(step);
+        else animating = false;
+      }
+      raf = requestAnimationFrame(step);
+    }
+
+    function stopAuto() {
+      animating = false;
+      if (raf) { cancelAnimationFrame(raf); raf = null; }
+    }
+
+    function applyFromX(clientX) {
+      const rect = slider.getBoundingClientRect();
+      apply(((clientX - rect.left) / rect.width) * 100);
+    }
+
+    // 拖拽 knob
+    knob.addEventListener('pointerdown', e => {
+      stopAuto(); isDragging = true;
+      knob.setPointerCapture(e.pointerId); e.preventDefault();
+    });
+    knob.addEventListener('pointermove', e => { if (isDragging) applyFromX(e.clientX); });
+    knob.addEventListener('pointerup',   () => { isDragging = false; });
+
+    // 点击 slider 任意处
+    slider.addEventListener('pointerdown', e => {
+      if (e.target.closest('.ba-knob')) return;
+      stopAuto();
+    });
+    slider.addEventListener('click', e => {
+      if (e.target.closest('.ba-knob')) return;
+      applyFromX(e.clientX);
+    });
+
+    // 1秒后自动演示（给 detail 滑入动画留时间）
+    setTimeout(() => { if (!isDragging) startAuto(); }, 1000);
+  });
+}
+
+// 初始化
+buildDeck();
+
+// ══════════════════════════════════════════
+//  INTERSECTION OBSERVER (scroll reveals)
+// ══════════════════════════════════════════
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    e.target.classList.add('visible');
+    e.target.querySelectorAll('.counter').forEach(animateCounter);
+    e.target.querySelectorAll('.progress-fill').forEach(el => { el.style.width = el.dataset.width + '%'; });
+    io.unobserve(e.target);
+  });
+}, { threshold: 0.15 });
+
+document.querySelectorAll('.exp-item, .project-block, .skill-category').forEach(el => io.observe(el));
+document.querySelectorAll('.reveal').forEach(el => {
+  el.style.opacity = '0'; el.style.transform = 'translateY(24px)'; el.style.transition = 'all 0.8s ease';
+  new IntersectionObserver(([e]) => {
+    if (e.isIntersecting) { e.target.style.opacity = '1'; e.target.style.transform = 'translateY(0)'; }
+  }, { threshold: 0.2 }).observe(el);
+});
+
+// ══════════════════════════════════════════
+//  COUNTER ANIMATION
+// ══════════════════════════════════════════
+function animateCounter(el) {
+  const target = parseFloat(el.dataset.target);
+  const suffix = el.dataset.suffix || '';
+  const isFloat = String(target).includes('.');
+  let start = null;
+  const dur = 1800;
+  function step(ts) {
+    if (!start) start = ts;
+    const p = Math.min((ts - start) / dur, 1);
+    const e2 = 1 - Math.pow(1 - p, 3);
+    el.textContent = (isFloat ? (target * e2).toFixed(1) : Math.floor(target * e2)) + suffix;
+    if (p < 1) requestAnimationFrame(step);
+    else el.textContent = (isFloat ? target.toFixed(1) : target) + suffix;
+  }
+  requestAnimationFrame(step);
+}
+
+// BA slider drag events handled per-instance inside initBASlider()
+
+// ── Contact 页面星球绘制（自转动画）──
+(function() {
+  const cvs = document.getElementById('contact-planet');
+  if (!cvs) return;
+  const ctx2 = cvs.getContext('2d');
+  const W2 = cvs.width, H2 = cvs.height;
+  const cx2 = W2 / 2, cy2 = H2 / 2;
+  const r2 = Math.min(W2, H2) * 0.44;
+  let rotOff = 0;
+
+  function drawContactPlanet() {
+    ctx2.clearRect(0, 0, W2, H2);
+    const R = Math.round(r2 / PX);
+    const txOff = Math.round(rotOff);
+    for (let dx = -R; dx <= R; dx++) {
+      for (let dy = -R; dy <= R; dy++) {
+        const fx = dx / R, fy = dy / R;
+        const dist = Math.sqrt(fx * fx + fy * fy);
+        if (dist > 1) continue;
+        const wx = Math.round((cx2 + dx * PX) / PX) * PX;
+        const wy = Math.round((cy2 + dy * PX) / PX) * PX;
+        const light = Math.max(0, -fx * 0.28 - fy * 0.52 + 0.62);
+        const edge = Math.pow(1 - dist, 0.45);
+        let val = light * edge;
+        const hash = Math.abs((dx + txOff) * 17 + dy * 31) % 28;
+        if (hash < 3) val *= 0.55;
+        else if (hash < 5) val *= 1.25;
+        val = Math.max(0.03, Math.min(0.9, val));
+        const v = Math.floor(val * 255);
+        ctx2.fillStyle = `rgb(${v},${v},${v})`;
+        ctx2.fillRect(wx, wy, PX, PX);
+      }
+    }
+    rotOff += 0.015;
+    requestAnimationFrame(drawContactPlanet);
+  }
+  drawContactPlanet();
+})();
+
+// ── Nav scroll-spy：滚动到对应 section 时高亮对应导航项 ──
+function initNavScrollSpy() {
+  const links = document.querySelectorAll('.nav-links a[data-nav]');
+  if (!links.length) return;
+
+  // section → nav 映射（顺序决定优先级）
+  const map = [
+    { id: 'identity',   nav: 'about'   },
+    { id: 'experience', nav: 'work'    },
+    { id: 'projects',   nav: 'work'    },
+    { id: 'skills',     nav: 'work'    },
+    { id: 'contact',    nav: 'contact' },
+  ];
+
+  function update() {
+    const sy = window.scrollY + window.innerHeight * 0.35;
+    let active = 'home'; // 默认：滚到顶部时 HOME 亮
+
+    for (const m of map) {
+      const el = document.getElementById(m.id);
+      if (el && el.offsetTop <= sy) active = m.nav;
+    }
+
+    links.forEach(a => a.classList.toggle('nav-active', a.dataset.nav === active));
+  }
+
+  window.addEventListener('scroll', update, { passive: true });
+  update(); // 立即执行一次
+}
+</script>
+</body>
+</html>
